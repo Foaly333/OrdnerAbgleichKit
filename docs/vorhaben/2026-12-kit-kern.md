@@ -1,0 +1,140 @@
+---
+titel: OrdnerAbgleichKit – Kern und Vorschau-UI
+typ: vorhaben
+status: in-arbeit
+stand: 2026-12-21
+bezug:
+  - ../MaterialOrganizer/Shared/Features/Vorbereitung/OrdnerAbgleich/
+  - ../MaterialOrganizer/docs/referenz/ordnerformat.md
+  - ../MaterialOrganizer/docs/vorhaben/2026-11-ordner-abgleich/plan.md
+erntet_nach:
+  - docs/referenz/ordner-abgleich.md
+---
+
+# OrdnerAbgleichKit – Kern und Vorschau-UI
+
+ID-Präfixe: `E` Entscheidungen, `K` Schritte, `A` Abnahme.
+
+## 1 Ziel und Abgrenzung
+
+Der Ordner-Abgleich des MaterialOrganizers wird als eigenes Swift-Paket verallgemeinert: Eine App
+spiegelt einen Teilbestand als Dateibaum in einen vom Nutzer gewählten Ordner, ein externer Autor
+(Claude Code) liest und ändert ihn, die App gleicht per Knopf mit Vorschau ab.
+
+Das Kit liefert die Mechanik, die in jeder App gleich ist. Die App liefert ihre Fachlogik über
+eine Andockstelle (E4).
+
+**Nicht Teil:** Der MaterialOrganizer wird nicht angefasst und nicht umgestellt. Sein Code ist
+Vorlage und wird nur gelesen. Kein Live-Abgleich, kein Datei-Watcher.
+
+Erster Abnehmer ist der Daily-Tracker
+(`../Daily-Tracker/docs/vorhaben/2026-12-ordner-abgleich.md`).
+
+## 2 Ausgangslage
+
+Gesichtet am 2026-12-21. Vorlage: 25 Dateien, rund 10.200 Zeilen, 188 Tests. Generisch sind
+Zugriff, Datei-I/O, Kanon und Signatur, Stand, Einordner, Plan und Entscheidungen, Hinausplaner
+mit Papierkorb, Neubeginn und Massenlösch-Schutz, Namensbildung, YAML-Hülle. Verwoben mit dem
+MaterialOrganizer sind `OrdnerObjektArt` (geschlossenes Enum, auch im Stand), `OrdnerObjektDokument`
+(geschlossenes Enum über DTOs), `elternThema`, die Pfadregeln im Hinausplaner sowie die
+Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
+
+## 3 Entscheidungen
+
+- **E1 · Kopie, kein Umzug.** Die generischen Teile werden aus dem MaterialOrganizer kopiert und
+  verallgemeinert. Der MaterialOrganizer zieht erst nach Abschluss seines eigenen Vorhabens um.
+- **E2 · Zwei Produkte** nach dem Muster von KIKit: `OrdnerAbgleichCoreKit` (ohne SwiftUI) und
+  `OrdnerAbgleichViewKit` (Vorschau-UI). `swift-tools-version` 6.4, iOS 27 und macOS 27,
+  dieselben `appIsolationSettings` wie `../KIKit/Package.swift`, Bezeichner deutsch. Abhängigkeit:
+  Yams, dieselbe Version wie im MaterialOrganizer.
+- **E3 · Offene Typen statt MO-Enums.** Die Objektart ist ein offener, String-gestützter Typ, den
+  die App definiert; im Stand steht sie als String. Das Elternobjekt ist eine allgemeine
+  `OrdnerKennung?`. Das Dokument eines Objekts ist ein generischer Typ der App.
+- **E4 · Eine Andockstelle je App** (Protokoll, Arbeitsname `OrdnerAbgleichDomaene`): Abbild
+  (Modell → `[Pfad: Data]`), Leser (`[Pfad: Data]` → Objekte, derselbe Leser für Abbild und
+  Ordner), Kanon je Objekt für die beiden Signaturen „alles“ und „lesbar“, Verweisprüfung,
+  Differenz für die Vorschau, Dateibereich je Objekt, Anwenden (Einlesen und Löschen in einer
+  Transaktion), Darstellung je Art (Bezeichnung, Symbol). Das Kit kennt kein SwiftData.
+- **E5 · Sicherheitsverhalten wie in der Vorlage, unverändert:** Dreiwegevergleich App, Ordner,
+  Stand als reine Funktion; ohne Entscheidung bleibt eine Konflikt- oder Löschzeile unangetastet;
+  im Ordner wird nie endgültig gelöscht (Papierkorb-Unterordner mit Zeitstempel); eine Datei wird
+  nur entfernt oder überschrieben, wenn ihr Hash dem Stand entspricht; Massenlösch-Schutz und
+  „leerer Ordner = Neubeginn“; ein Plan, der sich seit der Vorschau geändert hat, wird verworfen.
+- **E6 · Mehrere Objekte je Datei und ein Objekt aus mehreren Dateien** sind beide möglich; der
+  Dateibereich kommt von der App (E4).
+- **E7 · Namen sind einstellbar:** Manifestdatei, Papierkorb-Ordner, übergangene Wurzelordner
+  (`.git` immer).
+- **E8 · Der Stand liegt nicht im Ordner**, sondern je Ordner in Application Support der App
+  (Schlüssel: Hash des Ordnerpfads), mit `formatVersion`.
+- **E9 · Zugriff plattformneutral:** Bookmark unter iOS ohne, unter macOS mit
+  `.withSecurityScope`; Lesen und Schreiben über `NSFileCoordinator` abseits des MainActors.
+- **E10 · Tests brauchen keine App:** eine kleine Testdomäne im Testtarget (z. B. Notizen in
+  Mappen) beweist den vollen Rundlauf gegen einen temporären Ordner. Tests laufen auf macOS.
+- **E11 · Öffentlich ist eine Entscheidung** (wie `../KIKit/CLAUDE.md`): `public` nur, was eine
+  App braucht.
+
+## 4 Umsetzungsschritte
+
+- [~] K1 · Paketgerüst, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.gitignore`; Zugriff
+  (Bookmark, Scope), koordinierte Datei-I/O, Namensbildung, YAML-Hülle
+- [~] K2 · Kanon, Signaturpaar, Stand und Stand-Store
+- [~] K3 · Einordner (Dreiwegevergleich), Plan- und Zeilentypen, Entscheidungen, Neubeginn und
+  Massenlösch-Schutz
+- [~] K4 · Hinausplaner und Schreiber mit Papierkorb und Hash-Schutz
+- [~] K5 · Andockstelle und Engine (`plane`, `wendeAn`, `schreibe`), Testdomäne mit Rundlauf-Tests
+- [ ] K6 · `OrdnerAbgleichViewKit`: Einstieg (Ordner wählen, „In Ordner schreiben“,
+  „Abgleichen…“), Vorschau mit Gruppen, Abwahl je Zeile, Entscheidung je Konflikt- und
+  Löschzeile, Detail mit Textvergleich, Ergebnisansicht
+- [~] K7 · `docs/referenz/ordner-abgleich.md`: Regeln des Kits und Anleitung „So dockt eine App an“
+
+## 5 Abnahme
+
+- [ ] A1 · Paket baut für iOS und macOS
+- [ ] A2 · Alle Tests grün auf macOS; die übernommenen Tests zu Einordnung, Stand, Signatur,
+  Namen und Entscheiden sind dabei
+- [ ] A3 · Rundlauf der Testdomäne: schreiben, außen ändern, anlegen, verschieben, löschen,
+  Konflikt, fehlerhafte Datei; jeweils Plan und Ergebnis geprüft
+- [ ] A4 · Kein App-Name und kein Modelltyp einer App im Paket
+- [ ] A5 · Vorschau-UI im Daily-Tracker gesehen — nicht gebaut (Prüfung läuft über das
+  Daily-Tracker-Vorhaben)
+
+## 6 Log
+
+### 2026-12-21 · K1–K5 und K7 gebaut
+
+- **Absicht:** Kern des Kits aus der Vorlage (MaterialOrganizer, nur gelesen) verallgemeinern:
+  Gerüst, Zugriff, Ablagen, Format, Kanon und Stand, Einordnung, Hinausplaner und Schreiber,
+  Andockstelle und Engine, Testdomäne, Referenz.
+- **Prüfung:** `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` →
+  46 Tests (94 Testfälle mit Argumenten) in 7 Suiten grün; iOS-Simulator-Build grün. Rundläufe
+  laufen jeweils gegen einen temporären Ordner und gegen `OrdnerSpeicherAblage`.
+- **Ergebnis:** 21 Quelldateien in `OrdnerAbgleichCoreKit`, ViewKit als leeres Gerüst (K6 offen).
+  A1–A4 sind aus Sicht des Umsetzers erfüllt, abgehakt wird nach Durchsicht durch die Hauptsitzung.
+- **Änderung — Entscheidungen beim Bauen:**
+  - *Art offen als String-Struct* (`OrdnerArt`) statt `associatedtype`: Plan und Zeilen bleiben
+    nicht generisch, das ViewKit braucht keinen Typparameter. *Kennung* ist ein Text-Struct
+    (`OrdnerKennung`), damit eine App auch ein Datum als Kennung nehmen kann.
+  - *Binärdaten träge* (`OrdnerDateiInhalt`: Hash immer, Bytes im Speicher, als Datei-URL oder
+    über einen Lader). Ordnerdateien ab `grosseDateiAb` (1 MiB) werden gestreamt gehasht und
+    bleiben auf der Platte; die App liefert Bilder im Abbild als Hash + Lader. Geladen wird nur
+    beim Schreiben eines geänderten Inhalts oder beim Einlesen. Begründung: Bestände mit
+    mehreren GB Bildern dürfen nie ganz im Speicher liegen; eine Form für Ordner, Abbild und
+    Speicher-Ablage hält Einordner und Schreiber gleich. Nachteil: Jeder Plan hasht große
+    Ordnerdateien neu (kein Hash-Cache).
+  - *Datei-I/O hinter `OrdnerAblage`* (Ordner koordiniert über `NSFileCoordinator`, Speicher
+    über `Mutex`), damit die Engine ohne Platte testbar ist.
+  - *Manifest* (`ordner.yaml`, `formatVersion`) verwaltet das Kit; der Leser der App sieht es nicht.
+- **Änderung — Abweichungen von der Vorlage:**
+  - Schreiber zusätzlich strenger: Auch Überschreiben verlangt, dass die Datei seit dem Lesen
+    unverändert ist (Vorlage prüfte das nur beim Entfernen); sonst Hinweis, Objekt blockiert,
+    Stand-Eintrag bleibt.
+  - Gemeinsame Dateien (E6): Geschützt sind die Pfade unangetasteter Objekte auf Ordner- **und**
+    App-Seite (verallgemeinert die `tags.yaml`-Regel der Vorlage).
+  - `nichtUebernommen` ohne Grund-Payload; entfallen sind HTML-, Typst-, Bild- und
+    Dashboard-Sonderfälle, Diagnose-Datei und Sync-Hinweis (MaterialOrganizer-spezifisch).
+  - Verweisprüfung, Ringprüfung und Doppelkennungs-Prüfung liegen im Kit (über `verweise`,
+    `innereKennungen`), nicht mehr im Leser der App.
+- **Offen:** K6 (ViewKit); persistenter Hash-Cache für große Ordnerdateien; Yams löst auf
+  6.4.1 auf (Regel „ab 6.2.2“).
+
+## 7 Abschluss

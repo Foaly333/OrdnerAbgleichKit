@@ -1,0 +1,329 @@
+//
+//  TestDomaene.swift
+//  OrdnerAbgleichCoreKitTests
+//
+//  Eine kleine Fachdomäne, an der das Kit geprüft wird — zugleich das Beispiel für
+//  `docs/referenz/ordner-abgleich.md` („So dockt eine App an“).
+//
+//  Bestand: Mappen, Notizen (mit Text, Verweisen „siehe“ und Anhängen) und
+//  Schlagworte. Ordner:
+//
+//      ordner.yaml                                  (Manifest, vom Kit)
+//      schlagworte.yaml                             (alle Schlagworte in einer Datei, E6)
+//      mappen/<Mappe>/mappe.yaml
+//      mappen/<Mappe>/<Notiz>.notiz/notiz.yaml
+//      mappen/<Mappe>/<Notiz>.notiz/anhaenge/<Datei>  (Binärdaten, träge)
+//      ohne-mappe/<Notiz>.notiz/…
+//
+//  Lesbar (wird eingelesen): Titel, Text, Verweise, Anhänge, Lage (Mappe), Namen der
+//  Schlagworte. Nur Lesehilfe: die Titel hinter den Verweisen („siehe“).
+//
+
+import Foundation
+import Synchronization
+import OrdnerAbgleichCoreKit
+
+nonisolated enum TestArt {
+    static let mappe: OrdnerArt = "mappe"
+    static let notiz: OrdnerArt = "notiz"
+    static let schlagwort: OrdnerArt = "schlagwort"
+}
+
+// MARK: - Bestand der „App“
+
+nonisolated struct TestMappe: Equatable, Sendable {
+    var titel: String
+}
+
+nonisolated struct TestNotiz: Equatable, Sendable {
+    var titel: String
+    var text: String
+    var mappe: String?
+    var siehe: [String] = []
+    var anhaenge: [String: Data] = [:]
+}
+
+nonisolated struct TestZustand: Equatable, Sendable {
+    var mappen: [String: TestMappe] = [:]
+    var notizen: [String: TestNotiz] = [:]
+    var schlagworte: [String: String] = [:]
+}
+
+// MARK: - Dokument (dekodiert)
+
+nonisolated struct TestSiehe: Equatable, Sendable, Codable {
+    var kennung: String
+    var titel: String?
+}
+
+nonisolated struct TestNotizDokument: Equatable, Sendable {
+    var text: String
+    var siehe: [TestSiehe]
+    /// Name → Inhalt (träge: nur Hash und Lader).
+    var anhaenge: [String: OrdnerDateiInhalt]
+}
+
+nonisolated enum TestDokument: Equatable, Sendable {
+    case mappe
+    case notiz(TestNotizDokument)
+    case schlagwort(name: String)
+}
+
+// MARK: - Dateiformate
+
+nonisolated struct MappeDatei: Codable {
+    var kennung: String?
+    var titel: String
+}
+
+nonisolated struct NotizDatei: Codable {
+    var kennung: String?
+    var titel: String
+    var text: String
+    var siehe: [TestSiehe]?
+}
+
+nonisolated struct SchlagwortDatei: Codable {
+    var kennung: String?
+    var name: String
+}
+
+/// Zählt, wie oft träge Anhänge tatsächlich geladen wurden.
+nonisolated final class LadeZaehler: Sendable {
+    private let wert = Mutex(0)
+    func zaehle() { wert.withLock { $0 += 1 } }
+    var anzahl: Int { wert.withLock { $0 } }
+}
+
+nonisolated enum TestFehler: Error, LocalizedError {
+    case absichtlich
+    var errorDescription: String? { "Absichtlich gescheitert." }
+}
+
+// MARK: - Andockstelle
+
+@MainActor
+final class TestDomaene: OrdnerAbgleichDomaene {
+    typealias Dokument = TestDokument
+
+    var zustand: TestZustand
+    var scheitertBeimEinlesen = false
+    nonisolated let konfiguration: OrdnerAbgleichKonfiguration
+    nonisolated let ladeZaehler = LadeZaehler()
+
+    init(_ zustand: TestZustand = TestZustand(), konfiguration: OrdnerAbgleichKonfiguration = .init(grosseDateiAb: 64)) {
+        self.zustand = zustand
+        self.konfiguration = konfiguration
+    }
+
+    nonisolated func darstellung(_ art: OrdnerArt) -> OrdnerArtDarstellung {
+        switch art {
+        case TestArt.mappe: OrdnerArtDarstellung(bezeichnung: "Mappe", mehrzahl: "Mappen", symbol: "folder", rang: 0)
+        case TestArt.notiz: OrdnerArtDarstellung(bezeichnung: "Notiz", mehrzahl: "Notizen", symbol: "note.text", rang: 1)
+        case TestArt.schlagwort: OrdnerArtDarstellung(bezeichnung: "Schlagwort", mehrzahl: "Schlagworte", symbol: "tag", rang: 2)
+        case .datei: .datei
+        default: .unbekannt(art)
+        }
+    }
+
+    // MARK: Hinaus
+
+    func abbild() async throws -> OrdnerAbbild {
+        var dateien: [String: OrdnerDateiInhalt] = [:]
+        var mappenVergabe = OrdnerNamenVergabe()
+        var mappenOrdner: [String: String] = [:]
+        for (kennung, mappe) in zustand.mappen.sorted(by: { $0.key < $1.key }) {
+            let ordner = "mappen/" + mappenVergabe.vergib(titel: mappe.titel, kennung: kennung)
+            mappenOrdner[kennung] = ordner
+            dateien[ordner + "/mappe.yaml"] = OrdnerDateiInhalt(try OrdnerYAML.kodiere(MappeDatei(kennung: kennung, titel: mappe.titel)))
+        }
+        var vergabe: [String: OrdnerNamenVergabe] = [:]
+        let zaehler = ladeZaehler
+        for (kennung, notiz) in zustand.notizen.sorted(by: { $0.key < $1.key }) {
+            let eltern = notiz.mappe.flatMap { mappenOrdner[$0] } ?? "ohne-mappe"
+            var namen = vergabe[eltern] ?? OrdnerNamenVergabe(reserviert: ["mappe.yaml"])
+            let basis = eltern + "/" + namen.vergib(titel: notiz.titel, kennung: kennung, endung: ".notiz")
+            vergabe[eltern] = namen
+            let siehe = notiz.siehe.map { TestSiehe(kennung: $0, titel: zustand.notizen[$0]?.titel) }
+            let datei = NotizDatei(kennung: kennung, titel: notiz.titel, text: notiz.text, siehe: siehe.isEmpty ? nil : siehe)
+            dateien[basis + "/notiz.yaml"] = OrdnerDateiInhalt(try OrdnerYAML.kodiere(datei))
+            for (name, daten) in notiz.anhaenge {
+                // Träge: Hash jetzt, Bytes erst, wenn das Kit sie schreibt.
+                dateien[basis + "/anhaenge/" + name] = OrdnerDateiInhalt(hash: OrdnerHash.hex(daten), groesse: daten.count) {
+                    zaehler.zaehle()
+                    return daten
+                }
+            }
+        }
+        if !zustand.schlagworte.isEmpty {
+            let liste = zustand.schlagworte.sorted { $0.key < $1.key }.map { SchlagwortDatei(kennung: $0.key, name: $0.value) }
+            dateien["schlagworte.yaml"] = OrdnerDateiInhalt(try OrdnerYAML.kodiere(liste))
+        }
+        return OrdnerAbbild(dateien: dateien)
+    }
+
+    // MARK: Lesen
+
+    nonisolated func lies(_ dateien: [String: OrdnerDateiInhalt], seite: OrdnerSeite) throws -> OrdnerLesung<TestDokument> {
+        var lesung = OrdnerLesung<TestDokument>()
+        var verbraucht = Set<String>()
+
+        func nachsicht(_ inhalt: OrdnerDateiInhalt) -> OrdnerKennung? {
+            (try? inhalt.daten()).flatMap { OrdnerYAML.kennungNachsicht($0, kennungsFeld: "kennung") }.map(OrdnerKennung.init)
+        }
+
+        // Mappen
+        var mappeNachOrdner: [String: OrdnerKennung] = [:]
+        for (pfad, inhalt) in dateien.sorted(by: { $0.key < $1.key })
+        where pfad.hasPrefix("mappen/") && pfad.hasSuffix("/mappe.yaml") && OrdnerPfad.tiefe(pfad) == 3 {
+            verbraucht.insert(pfad)
+            do {
+                let datei = try OrdnerYAML.dekodiere(MappeDatei.self, aus: try inhalt.daten())
+                let kennung = datei.kennung.map(OrdnerKennung.init) ?? .vorlaeufig(fuer: pfad)
+                mappeNachOrdner[OrdnerPfad.ordner(von: pfad)] = kennung
+                lesung.objekte.append(OrdnerObjekt(kennung: kennung, art: TestArt.mappe, titel: datei.titel, pfad: pfad,
+                                                   dokument: .mappe, dateien: [pfad: inhalt], ohneKennung: datei.kennung == nil))
+            } catch {
+                lesung.abgelehnt.append(OrdnerAbgelehnt(pfad: pfad, grund: error.localizedDescription,
+                                                        kennung: nachsicht(inhalt), art: TestArt.mappe))
+            }
+        }
+
+        // Notizen
+        var wurzeln = Set<String>()
+        for pfad in dateien.keys {
+            let teile = pfad.split(separator: "/")
+            if let i = teile.firstIndex(where: { $0.hasSuffix(".notiz") }), i < teile.count - 1 {
+                wurzeln.insert(teile[...i].joined(separator: "/"))
+            }
+        }
+        for wurzel in wurzeln.sorted() {
+            let teile = dateien.filter { $0.key.hasPrefix(wurzel + "/") }
+            verbraucht.formUnion(teile.keys)
+            let bereich = OrdnerDateibereich(pfade: Set(teile.keys), ordner: [wurzel])
+            let yamlPfad = wurzel + "/notiz.yaml"
+            guard let inhalt = dateien[yamlPfad] else {
+                lesung.abgelehnt.append(OrdnerAbgelehnt(pfad: wurzel, grund: "notiz.yaml fehlt.", art: TestArt.notiz, bereich: bereich))
+                continue
+            }
+            let datei: NotizDatei
+            do {
+                datei = try OrdnerYAML.dekodiere(NotizDatei.self, aus: try inhalt.daten())
+            } catch {
+                lesung.abgelehnt.append(OrdnerAbgelehnt(pfad: yamlPfad, grund: error.localizedDescription,
+                                                        kennung: nachsicht(inhalt), art: TestArt.notiz, bereich: bereich))
+                continue
+            }
+            let kennung = datei.kennung.map(OrdnerKennung.init) ?? .vorlaeufig(fuer: yamlPfad)
+            let elternOrdner = OrdnerPfad.ordner(von: wurzel)
+            var eltern: OrdnerKennung?
+            if elternOrdner != "ohne-mappe" {
+                guard let mappe = mappeNachOrdner[elternOrdner] else {
+                    lesung.abgelehnt.append(OrdnerAbgelehnt(pfad: yamlPfad, grund: "Die Notiz liegt in keiner Mappe.",
+                                                            kennung: kennung, art: TestArt.notiz, bereich: bereich))
+                    continue
+                }
+                eltern = mappe
+            }
+            var anhaenge: [String: OrdnerDateiInhalt] = [:]
+            var eigene: [String: OrdnerDateiInhalt] = [yamlPfad: inhalt]
+            for (pfad, anhang) in teile where pfad != yamlPfad {
+                if pfad.hasPrefix(wurzel + "/anhaenge/") {
+                    anhaenge[String(pfad.dropFirst(wurzel.count + "/anhaenge/".count))] = anhang
+                    eigene[pfad] = anhang
+                } else {
+                    lesung.nichtZugeordnet.append(pfad)
+                }
+            }
+            lesung.objekte.append(OrdnerObjekt(
+                kennung: kennung, art: TestArt.notiz, titel: datei.titel, pfad: yamlPfad, eltern: eltern,
+                dokument: .notiz(TestNotizDokument(text: datei.text, siehe: datei.siehe ?? [], anhaenge: anhaenge)),
+                dateien: eigene, ohneKennung: datei.kennung == nil))
+        }
+
+        // Schlagworte: mehrere Objekte in einer Datei.
+        if let inhalt = dateien["schlagworte.yaml"] {
+            verbraucht.insert("schlagworte.yaml")
+            do {
+                let liste = try OrdnerYAML.dekodiere([SchlagwortDatei].self, aus: try inhalt.daten())
+                for eintrag in liste {
+                    let kennung = eintrag.kennung.map(OrdnerKennung.init) ?? .vorlaeufig(fuer: "schlagworte.yaml#" + eintrag.name)
+                    lesung.objekte.append(OrdnerObjekt(kennung: kennung, art: TestArt.schlagwort, titel: eintrag.name,
+                                                       pfad: "schlagworte.yaml", dokument: .schlagwort(name: eintrag.name),
+                                                       dateien: ["schlagworte.yaml": inhalt], ohneKennung: eintrag.kennung == nil))
+                }
+            } catch {
+                lesung.abgelehnt.append(OrdnerAbgelehnt(pfad: "schlagworte.yaml", grund: error.localizedDescription))
+            }
+        }
+
+        lesung.nichtZugeordnet += dateien.keys.filter { !verbraucht.contains($0) }
+        return lesung
+    }
+
+    nonisolated func kanon(_ objekt: OrdnerObjekt<TestDokument>, umfang: OrdnerKanonUmfang) -> OrdnerKanon {
+        switch objekt.dokument {
+        case .mappe:
+            return .objekt(["titel": .text(objekt.titel)])
+        case .schlagwort(let name):
+            return .objekt(["name": .text(name)])
+        case .notiz(let notiz):
+            var felder: [String: OrdnerKanon] = [
+                "titel": .text(objekt.titel),
+                "text": .text(notiz.text),
+                "siehe": .menge(notiz.siehe.map { .text($0.kennung) }),
+                "anhaenge": .objekt(notiz.anhaenge.mapValues { .inhalt($0) }),
+            ]
+            if umfang == .alles {
+                // Lesehilfe: Titel hinter den Verweisen — schreibt die App, liest sie nicht.
+                var titel: [String: OrdnerKanon] = [:]
+                for verweis in notiz.siehe { titel[verweis.kennung] = .optional(verweis.titel) }
+                felder["sieheTitel"] = .objekt(titel)
+            }
+            return .objekt(felder)
+        }
+    }
+
+    nonisolated func verweise(_ objekt: OrdnerObjekt<TestDokument>) -> [OrdnerVerweisAngabe] {
+        guard case .notiz(let notiz) = objekt.dokument else { return [] }
+        return notiz.siehe.map { OrdnerVerweisAngabe(ziel: OrdnerKennung($0.kennung), arten: [TestArt.notiz], stelle: "siehe") }
+    }
+
+    // MARK: Herein
+
+    func wendeAn(_ auftrag: OrdnerEinleseAuftrag<TestDokument>) async throws -> OrdnerEinleseBericht {
+        if scheitertBeimEinlesen { throw TestFehler.absichtlich }
+        var neu = zustand
+        var bericht = OrdnerEinleseBericht()
+        func inApp(_ kennung: OrdnerKennung) -> String { (bericht.vergebeneKennungen[kennung] ?? kennung).text }
+
+        for zeile in auftrag.einlesen {
+            let objekt = zeile.ordner
+            if objekt.ohneKennung {
+                bericht.vergebeneKennungen[objekt.kennung] = OrdnerKennung(UUID())
+            }
+            let kennung = inApp(objekt.kennung)
+            switch objekt.dokument {
+            case .mappe:
+                neu.mappen[kennung] = TestMappe(titel: objekt.titel)
+            case .schlagwort(let name):
+                neu.schlagworte[kennung] = name
+            case .notiz(let notiz):
+                var anhaenge: [String: Data] = [:]
+                for (name, inhalt) in notiz.anhaenge { anhaenge[name] = try inhalt.daten() }
+                neu.notizen[kennung] = TestNotiz(titel: objekt.titel, text: notiz.text, mappe: objekt.eltern.map(inApp),
+                                                 siehe: notiz.siehe.map { inApp(OrdnerKennung($0.kennung)) }, anhaenge: anhaenge)
+            }
+        }
+        for zeile in auftrag.loeschen {
+            let kennung = zeile.app.kennung.text
+            neu.mappen.removeValue(forKey: kennung)
+            neu.notizen.removeValue(forKey: kennung)
+            neu.schlagworte.removeValue(forKey: kennung)
+            bericht.geloescht.insert(zeile.app.kennung)
+        }
+        // Alles oder nichts: erst am Ende übernehmen.
+        zustand = neu
+        return bericht
+    }
+}
