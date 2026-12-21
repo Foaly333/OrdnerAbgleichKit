@@ -166,11 +166,15 @@ public nonisolated struct OrdnerPlanZeile: Sendable, Equatable, Identifiable {
     public var verwendetIn: [OrdnerVerwendung]
     /// Bei „außen gelöscht“: Objekte der App, deren Elternobjekt dieses ist.
     public var inhalte: [OrdnerKennung]
+    /// Bei „Konflikt“, „außen gelöscht“ und „in der App gelöscht“: Die Vorprüfung der App
+    /// (`OrdnerAbgleichDomaene.pruefeVorab`) sperrt die Entscheidung, die den Bestand
+    /// ändern würde (`OrdnerEntscheidung.gesperrte(fuer:)`); hier steht ihr Grund.
+    public var sperrGrund: String?
 
     public init(kennung: OrdnerKennung, art: OrdnerArt, titel: String, einordnung: OrdnerEinordnung,
                 appPfad: String? = nil, ordnerPfad: String? = nil, standPfad: String? = nil,
                 ohneKennung: Bool = false, ueberschreibtAussen: Bool = false, differenz: OrdnerDifferenz? = nil,
-                verwendetIn: [OrdnerVerwendung] = [], inhalte: [OrdnerKennung] = []) {
+                verwendetIn: [OrdnerVerwendung] = [], inhalte: [OrdnerKennung] = [], sperrGrund: String? = nil) {
         self.kennung = kennung
         self.art = art
         self.titel = titel
@@ -183,6 +187,7 @@ public nonisolated struct OrdnerPlanZeile: Sendable, Equatable, Identifiable {
         self.differenz = differenz
         self.verwendetIn = verwendetIn
         self.inhalte = inhalte
+        self.sperrGrund = sperrGrund
     }
 
     /// Nur „herein“ hat einen Haken und lässt sich in der Vorschau abwählen; Konflikte

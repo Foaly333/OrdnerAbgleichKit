@@ -260,11 +260,15 @@ nonisolated enum OrdnerVerweisPruefung {
     /// `abgelehnt`: Verweis ins Leere, falsche Art, unbekanntes Elternobjekt, Wechsel der
     /// Art, Ring über „enthält“. Läuft bis zum Fixpunkt: Verweist ein neues Objekt auf
     /// ein anderes neues, das abgelehnt wurde, fällt es mit.
-    /// - Parameter nichtGewaehlt: Objekte des Ordners, die beim Anwenden nicht ausgewählt
-    ///   sind. Ein Verweis darauf gilt als unbekannt; die Meldung nennt den Grund.
+    /// - Parameters:
+    ///   - nichtGewaehlt: Objekte des Ordners, die beim Anwenden nicht ausgewählt
+    ///     sind. Ein Verweis darauf gilt als unbekannt; die Meldung nennt den Grund.
+    ///   - vorab: Ablehnungen der Vorprüfung der App (R13), Kennung → Grund; sie fallen
+    ///     zuerst, was an ihnen hängt, im Fixpunkt mit.
     static func pruefe<D: OrdnerAbgleichDomaene>(_ ordner: OrdnerLeseErgebnis<D.Dokument>,
                                                  gegen app: OrdnerLeseErgebnis<D.Dokument>, domaene: D,
-                                                 nichtGewaehlt: [OrdnerKennung: OrdnerObjekt<D.Dokument>] = [:])
+                                                 nichtGewaehlt: [OrdnerKennung: OrdnerObjekt<D.Dokument>] = [:],
+                                                 vorab: [OrdnerKennung: String] = [:])
         -> OrdnerLeseErgebnis<D.Dokument> {
         var ergebnis = ordner
         var bestandArt: [OrdnerKennung: OrdnerArt] = [:]
@@ -283,6 +287,7 @@ nonisolated enum OrdnerVerweisPruefung {
                 gruende[kennung] = "Die Kennung gehört in der App zu einem Objekt der Art \(bezeichnung(art))."
             }
         }
+        gruende.merge(vorab) { eigener, _ in eigener }
         lehneAb(gruende, in: &ergebnis)
 
         while true {

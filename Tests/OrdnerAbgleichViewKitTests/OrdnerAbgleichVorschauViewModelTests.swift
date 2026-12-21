@@ -357,6 +357,34 @@ struct OrdnerAbgleichVorschauViewModelTests {
         #expect(!voll.istGekuerzt && voll.zeilen.count == 101)
     }
 
+    @Test("Vorprüfung der App: Grund in der Gruppe „Abgelehnt“, gesperrte Entscheidung nicht angeboten, mit Hinweis")
+    func vorpruefung() async throws {
+        let u = ViewKitUmgebung()
+        defer { u.aufraeumen() }
+        try await u.schreibe()
+        u.domaene.gesperrteMappen = [K.mappeB]
+        u.schreibe("mappen/Beta/Neu.notiz/notiz.yaml", "kennung: \(K.k(31))\ntitel: Neu\ntext: Hallo\n")
+        u.verschiebe(ViewKitUmgebung.n3, "mappen/Beta/Dritte.notiz")
+        u.domaene.zustand.notizen[K.notiz3]?.text = "Drei in der App"
+        let v = try await u.vorschau()
+
+        let neu = OrdnerKennung(K.k(31))
+        let grund = "Die Mappe „Beta“ ist gesperrt; Notizen dürfen nicht hinein."
+        #expect(v.zeilen(in: .abgelehnt).map(\.kennung) == [neu])
+        let abgelehnt = try #require(v.zeile(neu))
+        #expect(v.kurzfassung(abgelehnt) == grund)
+        #expect(!v.istAusgewaehlt(neu))
+
+        #expect(v.zeilen(in: .konflikte).map(\.kennung) == [n3])
+        let konflikt = try #require(v.zeile(n3))
+        #expect(v.moeglicheEntscheidungen(konflikt) == [.appBehalten])
+        #expect(v.sperrHinweis(konflikt) == "„Ordner übernehmen“ ist nicht möglich: \(grund)")
+        v.entscheide(n3, .ordnerUebernehmen)
+        #expect(v.entscheidung(n3) == nil)
+        v.entscheide(n3, .appBehalten)
+        #expect(v.entscheidung(n3) == .appBehalten)
+    }
+
     @Test("Kurzfassung und Fortschritt als Satz")
     func kurzfassungUndFortschritt() {
         let differenz = OrdnerDifferenz(felder: [OrdnerFeldAenderung(feld: "Lage", alt: nil, neu: "„Beta“ (x)"),

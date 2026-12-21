@@ -107,6 +107,23 @@ Objekt geschrieben hat und die nach einem Einlesen keiner mehr nennt (etwa die a
 eines außen ersetzten Bildes); Letztere nur mit dem Hash aus dem Stand (R4), sonst bleiben sie
 als „nicht zugeordnet“ liegen. Der Stand führt die Datei bei jedem Objekt, das sie nennt.
 
+**R13 · Vorprüfung gegen den Bestand.** Regeln, die den Bestand der App brauchen (der Leser
+`lies` kennt ihn nicht), prüft die App in `pruefeVorab(_:)` — beim Planen, nach dem Einordnen
+und den Prüfungen des Kits, also **in der Vorschau** statt erst als „übersprungen“ im
+Ergebnis. Die App bekommt, was ein Anwenden am Bestand ändern könnte, und liefert je Kennung
+einen Grund:
+
+| Zeile | Wirkung einer Ablehnung |
+|---|---|
+| `herein` (neu, geändert, verschoben) | `abgelehnt(grund:)`; was über Lage oder Verweis an einem so abgelehnten neuen Objekt hängt, fällt mit (R9). Unangetastet in App und Ordner (R2). |
+| `konflikt` | bleibt Konflikt; „Ordner übernehmen“ wird nicht angeboten, „App behalten“ bleibt. |
+| `aussenGeloescht` | „In der App löschen“ wird nicht angeboten, „Wieder hinausschreiben“ bleibt. |
+| `inAppGeloescht` | „Wieder einlesen“ wird nicht angeboten, „Im Ordner entfernen“ bleibt. |
+
+Gesperrte Entscheidungen tragen den Grund in `OrdnerPlanZeile.sperrGrund`; ohne Entscheidung
+bleibt die Zeile unangetastet (R2). `wendeAn` rechnet den Plan samt Vorprüfung neu; urteilt die
+App jetzt anders (der Bestand hat sich seit der Vorschau geändert), ist der Plan veraltet (R5).
+
 ## 3 So dockt eine App an
 
 ### 3.1 Paket einbinden
@@ -145,6 +162,7 @@ public protocol OrdnerAbgleichDomaene: AnyObject, Sendable {
     nonisolated func differenz(alt: OrdnerObjekt<Dokument>?, neu: OrdnerObjekt<Dokument>,
                                titel: [OrdnerKennung: String]) -> OrdnerDifferenz             // Standard: aus dem Kanon
     func wendeAn(_ auftrag: OrdnerEinleseAuftrag<Dokument>) async throws -> OrdnerEinleseBericht  // MainActor
+    func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String] // MainActor, Standard: [:]
 }
 ```
 
@@ -159,6 +177,7 @@ abseits des MainActors und darf keinen veränderlichen Zustand der Klasse lesen 
 | `kanon(_:umfang:)` | Titel und alle Felder des Dokuments selbst aufnehmen; Art und Eltern setzt das Kit. Reihenfolgen ohne Bedeutung als `.menge`, Dateien als `.inhalt(…)` (nur Hash). |
 | `verweise(_:)` | Jede Kennung, auf die das Objekt zeigt, mit erlaubten Arten und Stelle; `enthaelt: true` für Enthalten-Beziehungen (Ringprüfung). |
 | `wendeAn(_:)` | Transaktion (R7). Einlesen in Auftragsreihenfolge (Eltern zuerst), nur Geändertes setzen, für `ohneKennung` eine neue Kennung vergeben und in `vergebeneKennungen` melden; Verweise auf vorläufige Kennungen damit auflösen. Einzelnes Unübernehmbares → `uebersprungen[kennung] = grund`. Löschen über `auftrag.loeschen`, gelöschte Kennungen nach `geloescht`. |
+| `pruefeVorab(_:)` (optional) | Regeln, die den Bestand brauchen (R13): z. B. „die Art einer Kategorie ändert sich nicht, solange Einträge daran hängen“, „kein Verschieben in eine Kategorie anderer Form“, „keine Kategorie löschen, an der Einträge hängen“. `auftrag.einlesen` (herein, Konflikt, in der App gelöscht; Fassung im Ordner und in der App, Eltern zuerst), `auftrag.loeschen` (außen gelöscht), `auftrag.app`, `auftrag.ordner` zum Nachschlagen. Grund als verständlicher deutscher Satz. Nichts ändern, deterministisch bleiben. Dieselben Regeln in `wendeAn` als Rückfall (→ `uebersprungen`) schaden nicht. |
 
 ### 3.4 Beispiel (aus der Testdomäne)
 
@@ -361,11 +380,12 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
   ViewModel einmal je Plan, die Listen sind lazy.
 - **Zeile:** Symbol und Bezeichnung aus `darstellung(_:)`, Titel, Pfad in Kurzform, Status und
   Kurzfassung der Differenz. Ohne Entscheidung steht an der Zeile „Ohne Entscheidung: bleibt
-  unangetastet“ (R2).
+  unangetastet“ (R2). Sperrt die Vorprüfung der App eine Entscheidung (R13), fehlt sie im Menü,
+  und an der Zeile steht „„<Entscheidung>“ ist nicht möglich: <Grund>“.
 - **Kopf:** Zähler je Gruppe, Stand, Neubeginn-Hinweis (R6), Massenlösch-Warnung (R6) in Rot.
   Bei der Warnung ist „Alle: In der App löschen“ gesperrt, und jedes einzelne „In der App
   löschen“ braucht eine zweite Bestätigung.
-- **Detail:** Entscheidung mit Erklärung, alle Pfade, Kennung, Hinweise, Grund einer Ablehnung,
+- **Detail:** Entscheidung mit Erklärung (und Sperrgrund, R13), alle Pfade, Kennung, Hinweise, Grund einer Ablehnung,
   Felder alt → neu, Listen, Texte zeilenweise verglichen (lange Vergleiche gekürzt, „Ganzen Text
   anzeigen“).
 - **Fußleiste:** Zusammenfassung dessen, was passieren wird, und „Anwenden (n)“ bzw.
@@ -407,6 +427,7 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
 | `ordnerAbgleich.vorschau.zeile.haken` | Haken einer „herein“-Zeile (Wert „ausgewählt“/„nicht ausgewählt“) |
 | `ordnerAbgleich.vorschau.zeile.entscheidung` | Entscheidungsmenü einer Zeile (Wert: gewählte Entscheidung oder „Offen lassen“) |
 | `ordnerAbgleich.vorschau.zeile.offen` | „Ohne Entscheidung: bleibt unangetastet“ |
+| `ordnerAbgleich.vorschau.zeile.gesperrt` | „„<Entscheidung>“ ist nicht möglich: <Grund>“ (R13) |
 | `ordnerAbgleich.vorschau.entscheidung.<entscheidung>`, `….entscheidung.offen` | Einträge des Entscheidungsmenüs; `<entscheidung>`: `appBehalten`, `ordnerUebernehmen`, `inAppLoeschen`, `wiederHinausschreiben`, `imOrdnerEntfernen`, `wiederEinlesen` |
 | `ordnerAbgleich.vorschau.loeschBestaetigung.loeschen`, `….abbrechen` | zweite Bestätigung bei Massenlösch-Warnung |
 | `ordnerAbgleich.vorschau.zusammenfassung` | Fußleiste: was beim Anwenden geschieht |
@@ -414,4 +435,4 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
 | `ordnerAbgleich.vorschau.anwenden` | „Anwenden (n)“ / „Hinausschreiben“ |
 | `ordnerAbgleich.vorschau.neuBerechnen` | „Neu berechnen“ nach „Plan veraltet“ |
 | `ordnerAbgleich.vorschau.bestaetigung.anwenden`, `….abbrechen` | Bestätigung vor Unwiderruflichem |
-| `ordnerAbgleich.vorschau.detail.kopf`, `.entscheidung`, `.grund`, `.feld`, `.liste`, `.text`, `.mehr` | Detail einer Zeile (Präfix `ordnerAbgleich.vorschau.detail.`) |
+| `ordnerAbgleich.vorschau.detail.kopf`, `.entscheidung`, `.gesperrt`, `.grund`, `.feld`, `.liste`, `.text`, `.mehr` | Detail einer Zeile (Präfix `ordnerAbgleich.vorschau.detail.`) |

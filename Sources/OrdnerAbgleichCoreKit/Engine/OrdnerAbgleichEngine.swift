@@ -6,8 +6,8 @@
 //  eine Ablage (Ordner oder Speicher).
 //
 //  - `plane`: Abbild bauen (MainActor), Ordner lesen, Stand laden, einordnen (abseits
-//    des MainActors). Ein leerer Ordner bei bekanntem Stand ist ein Neubeginn; fehlt
-//    ein großer Teil, trägt der Plan die Massenlösch-Warnung.
+//    des MainActors), Vorprüfung der App (MainActor). Ein leerer Ordner bei bekanntem
+//    Stand ist ein Neubeginn; fehlt ein großer Teil, trägt der Plan die Massenlösch-Warnung.
 //  - `wendeAn`: Plan neu rechnen und mit dem gezeigten vergleichen („Plan veraltet“),
 //    gewählte Zeilen und Entscheidungen in einer Transaktion der App einlesen bzw.
 //    löschen, Abbild neu bauen, hinausschreiben, Stand fortschreiben.
@@ -86,6 +86,9 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
             rechnung.standVerworfen = alt.zeitpunkt
             vorn.append(OrdnerNeubeginn.hinweis(standVom: alt.zeitpunkt))
         }
+        // Vorprüfung der App gegen ihren Bestand (R13) — auch beim Anwenden: Weicht sie
+        // von der Vorschau ab, ist der Plan veraltet (R5).
+        rechnung = await vorpruefe(rechnung)
         rechnung.plan.standVerworfen = rechnung.standVerworfen
         if let stand = rechnung.stand {
             let n = rechnung.plan.zeilen.count { if case .aussenGeloescht = $0.einordnung { true } else { false } }
@@ -103,6 +106,34 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         }
         rechnung.plan.hinweise = vorn + rechnung.plan.hinweise
         return rechnung
+    }
+
+    /// Fragt die App nach Ablehnungen gegen ihren Bestand und arbeitet sie in den Plan ein.
+    private func vorpruefe(_ rechnung: OrdnerRechnung<Domaene.Dokument>) async -> OrdnerRechnung<Domaene.Dokument> {
+        let kandidaten = OrdnerVorpruefung.kandidaten(rechnung.plan)
+        guard !kandidaten.einlesen.isEmpty || !kandidaten.loeschen.isEmpty else { return rechnung }
+        let plan = rechnung.plan
+        let einlesen = Self.geordnet(kandidaten.einlesen.compactMap { rechnung.ordner.objekte[$0] }, domaene: domaene)
+            .compactMap { objekt in
+                plan.zeile(objekt.kennung).map {
+                    OrdnerEinleseZeile(zeile: $0, ordner: objekt, app: rechnung.app.objekte[objekt.kennung])
+                }
+            }
+        let loeschen = Self.geordnet(kandidaten.loeschen.compactMap { rechnung.app.objekte[$0] }, domaene: domaene)
+            .reversed()
+            .compactMap { objekt in plan.zeile(objekt.kennung).map { OrdnerLoeschZeile(zeile: $0, app: objekt) } }
+        let auftrag = OrdnerVorpruefAuftrag(einlesen: einlesen, loeschen: Array(loeschen),
+                                            app: rechnung.app.objekte, ordner: rechnung.ordner.objekte)
+        let gruende = await domaene.pruefeVorab(auftrag)
+        guard !gruende.isEmpty else { return rechnung }
+        return await Self.wendeVorpruefungAn(gruende, auf: rechnung, domaene: domaene)
+    }
+
+    @concurrent
+    private nonisolated static func wendeVorpruefungAn(_ gruende: [OrdnerKennung: String],
+                                                       auf rechnung: OrdnerRechnung<Domaene.Dokument>,
+                                                       domaene: Domaene) async -> OrdnerRechnung<Domaene.Dokument> {
+        OrdnerVorpruefung.wende(gruende, auf: rechnung, domaene: domaene)
     }
 
     /// Das Abbild der App samt Manifest.
@@ -296,8 +327,9 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
 
     /// Wendet einen gezeigten Plan an.
     /// - Parameters:
-    ///   - plan: der Plan, den die Vorschau gezeigt hat. Weicht der neu gerechnete ab,
-    ///     bricht der Lauf mit `OrdnerAbgleichFehler.planVeraltet` ab — angewendet wird
+    ///   - plan: der Plan, den die Vorschau gezeigt hat. Weicht der neu gerechnete ab —
+    ///     auch, weil die Vorprüfung der App (`pruefeVorab`) jetzt anders urteilt —,
+    ///     bricht der Lauf mit `OrdnerAbgleichFehler.planVeraltet` ab; angewendet wird
     ///     nur, was gezeigt wurde.
     ///   - auswahl: die anzuwendenden „herein“-Zeilen; andere Kennungen zählen nicht.
     ///   - entscheidungen: Konflikte und Löschungen; ohne Entscheidung bleibt eine Zeile

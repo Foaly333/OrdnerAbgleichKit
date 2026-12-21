@@ -32,6 +32,31 @@ Vorschau-UI (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`, K6). Einbetten:
   Manifestdatei, z. B. `app`, `schema`. Geschrieben sortiert nach `formatVersion`, beim Lesen
   übergangen, ohne Einfluss auf Signaturen; ein Schlüssel `formatVersion` wird übergangen.
 
+### Neu — `OrdnerAbgleichCoreKit` (K9): Vorprüfung gegen den Bestand
+
+Rein additiv; bestehende Signaturen unverändert, ohne eigene Implementierung ändert sich nichts.
+
+- **`OrdnerAbgleichDomaene.pruefeVorab(_:)`**
+  `func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String]`
+  — optional (Standard: leer), MainActor wie `abbild()`. Die Engine ruft sie bei `plane`,
+  `schreibe` und `wendeAn` nach dem Einordnen auf. Abgelehnte `herein`-Zeilen werden
+  `abgelehnt(grund:)` (Abhängiges fällt mit wie bei R9); bei Konflikt, „außen gelöscht“ und
+  „in der App gelöscht“ wird die bestandsändernde Entscheidung gesperrt. Ein abweichendes Urteil
+  beim Anwenden ist „Plan veraltet“ (Referenz R13).
+- **`OrdnerVorpruefAuftrag<Dokument>`**: `einlesen: [OrdnerEinleseZeile]`,
+  `loeschen: [OrdnerLoeschZeile]`, `app`, `ordner` (je Kennung → Objekt).
+- **`OrdnerPlanZeile.sperrGrund: String?`** (neuer letzter Parameter `sperrGrund:` im
+  Initialisierer, Standard `nil`).
+- **`OrdnerEntscheidung.gesperrte(fuer:)`**: die gesperrte Entscheidung einer Zeile;
+  `OrdnerEntscheidung.moeglich(fuer:…)` lässt sie weg.
+
+### Geändert — `OrdnerAbgleichViewKit` (K9)
+
+- Gesperrte Entscheidungen erscheinen nicht im Menü; an der Zeile und im Detail steht
+  „„<Entscheidung>“ ist nicht möglich: <Grund>“ (`ordnerAbgleich.vorschau.zeile.gesperrt`,
+  `ordnerAbgleich.vorschau.detail.gesperrt`). Ablehnungen der Vorprüfung stehen wie jede
+  Ablehnung in der Gruppe „Abgelehnt“ mit Grund.
+
 ### Behoben — geteilte Dateien (K8, Referenz R12)
 
 - Eine Datei, die mehrere Objekte nennen (z. B. inhaltsadressierte Bilder), wurde in den
@@ -50,6 +75,8 @@ Vorschau-UI (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`, K6). Einbetten:
 
 - Neue Suite „Geteilte Dateien und Manifest-Zusatz“; die Testdomäne kennt inhaltsadressierte,
   von Notizen geteilte Bilder (`bilder/<hash>.bin`).
+- Neue Suite „Vorprüfung gegen den Bestand“ (K9); die Testdomäne kennt gesperrte Mappen
+  (`gesperrteMappen`) und geschützte Mappen mit Notizen (`mappenMitNotizenSchuetzen`).
 - Die Testdomäne liegt jetzt im Hilfstarget `OrdnerAbgleichTestHilfen` (kein Produkt) und
   dient den Tests von CoreKit und ViewKit; neues Testtarget `OrdnerAbgleichViewKitTests`.
 

@@ -265,6 +265,13 @@ final class OrdnerAbgleichVorschauViewModel {
         moeglichJeKennung[zeile.kennung] ?? []
     }
 
+    /// Warum die Vorprüfung der App eine Entscheidung der Zeile sperrt, z. B.
+    /// „„Ordner übernehmen“ ist nicht möglich: …“; `nil` ohne Sperre.
+    func sperrHinweis(_ zeile: OrdnerPlanZeile) -> String? {
+        guard let grund = zeile.sperrGrund, let gesperrt = OrdnerEntscheidung.gesperrte(fuer: zeile) else { return nil }
+        return "„\(gesperrt.titel)“ ist nicht möglich: \(grund)"
+    }
+
     func entscheidung(_ kennung: OrdnerKennung) -> OrdnerEntscheidung? { entscheidungen[kennung] }
 
     /// Beschriftung des Auswahlmenüs einer Zeile.

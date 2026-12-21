@@ -75,8 +75,10 @@ public nonisolated enum OrdnerEntscheidung: String, Sendable, Hashable, CaseIter
     /// Dateien ohne Objekt löscht die App nie in ihrem Bestand.
     /// - Parameter istBestandsobjekt: zählt die Art als Objekt des Bestands
     ///   (`OrdnerArtDarstellung.istBestandsobjekt`, `OrdnerAbgleichPlan.darstellung`).
+    /// Eine Entscheidung, die die Vorprüfung der App gesperrt hat (`OrdnerPlanZeile.sperrGrund`),
+    /// fehlt.
     public static func moeglich(fuer zeile: OrdnerPlanZeile, istBestandsobjekt: Bool) -> [OrdnerEntscheidung] {
-        switch zeile.einordnung {
+        let alle: [OrdnerEntscheidung] = switch zeile.einordnung {
         case .konflikt:
             [.appBehalten, .ordnerUebernehmen]
         case .aussenGeloescht:
@@ -85,6 +87,21 @@ public nonisolated enum OrdnerEntscheidung: String, Sendable, Hashable, CaseIter
             [.imOrdnerEntfernen, .wiederEinlesen]
         default:
             []
+        }
+        guard let gesperrt = gesperrte(fuer: zeile) else { return alle }
+        return alle.filter { $0 != gesperrt }
+    }
+
+    /// Die Entscheidung, die `OrdnerPlanZeile.sperrGrund` sperrt: „Ordner übernehmen“
+    /// (Konflikt), „In der App löschen“ (außen gelöscht) bzw. „Wieder einlesen“ (in der
+    /// App gelöscht); `nil` ohne Sperre.
+    public static func gesperrte(fuer zeile: OrdnerPlanZeile) -> OrdnerEntscheidung? {
+        guard zeile.sperrGrund != nil else { return nil }
+        return switch zeile.einordnung {
+        case .konflikt: .ordnerUebernehmen
+        case .aussenGeloescht: .inAppLoeschen
+        case .inAppGeloescht: .wiederEinlesen
+        default: nil
         }
     }
 

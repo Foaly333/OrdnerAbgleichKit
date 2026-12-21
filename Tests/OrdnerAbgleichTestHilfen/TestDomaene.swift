@@ -365,4 +365,33 @@ final class TestDomaene: OrdnerAbgleichDomaene {
         zustand = neu
         return bericht
     }
+
+    // MARK: Vorprüfung (R13)
+
+    /// Mappen (Kennung), in die keine Notiz neu hinein darf — weder neu noch verschoben,
+    /// auch nicht über „Ordner übernehmen“ oder „Wieder einlesen“. Leer: keine Regel.
+    var gesperrteMappen: Set<String> = []
+    /// Eine Mappe, an der in der App noch Notizen hängen, darf nicht gelöscht werden.
+    var mappenMitNotizenSchuetzen = false
+
+    /// Regeln, die den Bestand brauchen. Ohne gesetzte Regel lehnt sie nichts ab.
+    func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<TestDokument>) async -> [OrdnerKennung: String] {
+        var gruende: [OrdnerKennung: String] = [:]
+        for zeile in auftrag.einlesen {
+            let objekt = zeile.ordner
+            guard objekt.art == TestArt.notiz, let mappe = objekt.eltern, gesperrteMappen.contains(mappe.text),
+                  zeile.app?.eltern != mappe else { continue }
+            let titel = zustand.mappen[mappe.text]?.titel ?? mappe.text
+            gruende[zeile.zeile.kennung] = "Die Mappe „\(titel)“ ist gesperrt; Notizen dürfen nicht hinein."
+        }
+        if mappenMitNotizenSchuetzen {
+            for zeile in auftrag.loeschen where zeile.app.art == TestArt.mappe {
+                let anzahl = zustand.notizen.values.count { $0.mappe == zeile.app.kennung.text }
+                if anzahl > 0 {
+                    gruende[zeile.zeile.kennung] = "Die Mappe enthält in der App noch \(anzahl) Notiz(en)."
+                }
+            }
+        }
+        return gruende
+    }
 }

@@ -15,6 +15,8 @@
 //  5. `differenz(alt:neu:titel:)` — für die Vorschau (Standard: feldweise aus dem Kanon).
 //  6. `wendeAn(_:)` — Einlesen und Löschen in **einer** Transaktion (MainActor).
 //  7. `darstellung(_:)` — Bezeichnung, Symbol und Rang je Art.
+//  8. `pruefeVorab(_:)` — optional: Prüfungen gegen den Bestand schon beim Planen
+//     (MainActor; Standard: nichts abzulehnen).
 //
 
 import Foundation
@@ -76,9 +78,38 @@ public protocol OrdnerAbgleichDomaene: AnyObject, Sendable {
     /// eine neue Kennung, die im Bericht steht. Ein Objekt, das sich nicht übernehmen
     /// lässt, kommt mit Grund nach `uebersprungen`, statt den Lauf abzubrechen.
     func wendeAn(_ auftrag: OrdnerEinleseAuftrag<Dokument>) async throws -> OrdnerEinleseBericht
+
+    /// Vorprüfung gegen den Bestand, schon beim Planen (Referenz R13). Für Regeln, die
+    /// der Leser (`lies`, abseits des MainActors) nicht prüfen kann, weil sie den Bestand
+    /// brauchen — etwa „die Art einer Kategorie ändert sich nicht, solange Einträge daran
+    /// hängen“. Was hier abgelehnt wird, zeigt die Vorschau, statt dass `wendeAn` es erst
+    /// beim Anwenden überspringt.
+    ///
+    /// Die Engine ruft die Methode bei jedem `plane`, `schreibe` und `wendeAn` auf, nachdem
+    /// die Zeilen eingeordnet und die Prüfungen des Kits gelaufen sind (MainActor, wie
+    /// `abbild()`). Weicht das Ergebnis beim Anwenden von der Vorschau ab, ist der Plan
+    /// veraltet (R5). Die Methode ändert nichts am Bestand und muss für denselben Bestand
+    /// und Auftrag dasselbe liefern.
+    ///
+    /// Wirkung je Einordnung der Zeile:
+    /// - `herein` (neu, geändert, verschoben): Die Zeile wird `abgelehnt(grund:)`; was
+    ///   über Lage oder Verweis an einem so abgelehnten **neuen** Objekt hängt, fällt mit
+    ///   (wie bei R9).
+    /// - `konflikt`: bleibt Konflikt; „Ordner übernehmen“ wird nicht angeboten,
+    ///   „App behalten“ bleibt.
+    /// - `inAppGeloescht`: „Wieder einlesen“ wird nicht angeboten.
+    /// - `aussenGeloescht`: „In der App löschen“ wird nicht angeboten.
+    ///
+    /// In den drei letzten Fällen trägt `OrdnerPlanZeile.sperrGrund` den Grund.
+    /// Kennungen außerhalb des Auftrags übergeht die Engine.
+    /// - Returns: Kennung (der Zeile) → Grund in verständlichem Deutsch; leer, wenn nichts
+    ///   abzulehnen ist. Standard: leer.
+    func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String]
 }
 
 extension OrdnerAbgleichDomaene {
+    public func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String] { [:] }
+
     public nonisolated func verweise(_ objekt: OrdnerObjekt<Dokument>) -> [OrdnerVerweisAngabe] { [] }
 
     public nonisolated func innereKennungen(_ objekt: OrdnerObjekt<Dokument>) -> [OrdnerKennung] { [] }
@@ -139,6 +170,25 @@ public nonisolated struct OrdnerEinleseAuftrag<Dokument: Sendable>: Sendable {
     public var loeschen: [OrdnerLoeschZeile<Dokument>]
     /// Alle Objekte der App (Abbild, gelesen) — zum Nachschlagen von Verweisen.
     public var app: [OrdnerKennung: OrdnerObjekt<Dokument>]
+}
+
+/// Auftrag an `OrdnerAbgleichDomaene.pruefeVorab`: alles, was ein Anwenden dieses Plans
+/// am Bestand der App ändern könnte — gleich gebaut wie `OrdnerEinleseAuftrag`, damit die
+/// App dieselben Regeln in `pruefeVorab` und `wendeAn` verwenden kann.
+public nonisolated struct OrdnerVorpruefAuftrag<Dokument: Sendable>: Sendable {
+    /// Objekte, die eingelesen werden könnten: Zeilen `herein` (neu, geändert, verschoben),
+    /// `konflikt` (Entscheidung „Ordner übernehmen“) und `inAppGeloescht` („Wieder
+    /// einlesen“) — mit der Fassung im Ordner und, falls vorhanden, der in der App. Welche
+    /// es ist, sagt `zeile.einordnung`. Elternobjekte stehen vor ihren Kindern.
+    public var einlesen: [OrdnerEinleseZeile<Dokument>]
+    /// Objekte, die gelöscht werden könnten: Zeilen `aussenGeloescht`, die „In der App
+    /// löschen“ anbieten. Kinder vor ihren Elternobjekten.
+    public var loeschen: [OrdnerLoeschZeile<Dokument>]
+    /// Alle Objekte der App (Abbild, gelesen).
+    public var app: [OrdnerKennung: OrdnerObjekt<Dokument>]
+    /// Alle verwertbaren Objekte des Ordners — zum Nachschlagen, etwa eines neuen
+    /// Elternobjekts, das selbst erst eingelesen wird.
+    public var ordner: [OrdnerKennung: OrdnerObjekt<Dokument>]
 }
 
 /// Was die App beim Einlesen getan hat.

@@ -186,6 +186,14 @@ struct OrdnerVorschauZeile: View {
                 OrdnerEntscheidungsMenu(viewModel: viewModel, zeile: zeile)
                     .padding(.leading, 32)
             }
+            if let sperre = viewModel.sperrHinweis(zeile) {
+                Label(sperre, systemImage: "lock")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 32)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ordnerAbgleich.vorschau.zeile.gesperrt")
+            }
         }
         .opacity(ausgewaehlt == false ? 0.6 : 1)
     }

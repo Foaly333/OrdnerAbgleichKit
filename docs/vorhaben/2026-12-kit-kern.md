@@ -89,6 +89,10 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
 - [~] K8 · Geteilte Blob-Dateien und Manifest-Zusatzfelder: Referenzzählung beim Entfernen über
   alle Objekte des Abbilds (R12), keine Blockade bei inhaltsgleicher geteilter Datei,
   `OrdnerAbgleichKonfiguration.manifestZusatz`; Testdomäne mit geteilten Bildern
+- [~] K9 · Vorprüfung gegen den Bestand schon beim Planen: optionale Andock-Methode
+  `pruefeVorab` (Standard: nichts abzulehnen), Engine macht `herein` daraus „abgelehnt“ mit
+  Grund und sperrt bei Konflikt und Löschung die bestandsändernde Entscheidung, `wendeAn` prüft
+  erneut („Plan veraltet“); ViewKit zeigt den Grund; Referenz R13
 
 ## 5 Abnahme
 
@@ -201,5 +205,41 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   - *Manifest-Zusatz* als `[String: String]`, je Feld einzeln YAML-kodiert, sortiert —
     deterministisch; API additiv (Standardwert leer).
 - **Offen:** keine.
+
+### 2026-12-21 · K9 gebaut (Vorprüfung gegen den Bestand)
+
+- **Absicht:** Rückmeldung des ersten Abnehmers: `lies(_:seite:)` ist `nonisolated` und kennt
+  den Bestand nicht. Regeln, die ihn brauchen (Art einer Kategorie mit Einträgen, Verschieben in
+  eine Kategorie anderer Form), konnte die App nur in `wendeAn` prüfen — der Nutzer sah sie erst
+  als „übersprungen“ im Ergebnis statt als „abgelehnt“ in der Vorschau.
+- **Prüfung:** `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` →
+  CoreKit 60 Tests in 9 Suiten grün (neu: Suite „Vorprüfung gegen den Bestand“, 6 Tests, je
+  Ordner und Speicher-Ablage), ViewKit 24 Tests in 2 Suiten grün (neu: „Vorprüfung der App“);
+  iOS-Simulator-Build grün. Gegenprobe: ohne den Aufruf der Vorprüfung in der Engine scheitert
+  die neue Suite (6 Tests, 56 Befunde).
+- **Ergebnis:** Neue Andock-Methode
+  `func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String]`
+  mit Standard `[:]`, neuer Typ `OrdnerVorpruefAuftrag`, `OrdnerPlanZeile.sperrGrund`,
+  `OrdnerEntscheidung.gesperrte(fuer:)`; Engine-Teil in `Einordnung/OrdnerVorpruefung.swift`.
+  Rein additiv, bestehende Signaturen unverändert (CHANGELOG 0.2.0, Referenz R13 und §3.3).
+- **Änderung — Entscheidungen beim Bauen:**
+  - *Auftrag wie beim Einlesen:* `einlesen` (`OrdnerEinleseZeile`: herein, Konflikt, in der App
+    gelöscht) und `loeschen` (`OrdnerLoeschZeile`: außen gelöscht mit „In der App löschen“),
+    dazu `app` und `ordner` — dieselben Typen wie `OrdnerEinleseAuftrag`, damit die App eine
+    Regel für Vorprüfung und `wendeAn` teilen kann. Nicht werfend: Was die App nicht prüfen kann,
+    lehnt sie nicht ab; `wendeAn` bleibt der Rückfall.
+  - *`herein` wie eine Ablehnung des Kits:* Die Gründe gehen in die Verweisprüfung (R9) als
+    erste Ablehnungen, der Fixpunkt nimmt Abhängiges mit (Lage oder Verweis auf ein neues
+    abgelehntes Objekt), dann wird neu eingeordnet. Ein abgelehntes geändertes Objekt zieht
+    seine Kinder nicht mit (es bleibt in der App bekannt) — wie bei „Art gewechselt“.
+  - *Konflikt und Löschung: Entscheidung sperren statt ablehnen.* Die Zeile behält ihre
+    Einordnung und bekommt `sperrGrund`; `OrdnerEntscheidung.moeglich` lässt „Ordner
+    übernehmen“ / „In der App löschen“ / „Wieder einlesen“ weg, „App behalten“ / „Wieder
+    hinausschreiben“ / „Im Ordner entfernen“ bleiben. Engine (`gueltig(fuer:)`) und ViewKit
+    (Menü, Sammelentscheidung) richten sich ohne weitere Änderung danach.
+  - *Erneute Prüfung beim Anwenden* über das vorhandene „Plan veraltet“: Die Vorprüfung ist
+    Teil der Rechnung, die `wendeAn` neu macht; ein anderes Urteil ändert Zeilen oder
+    `sperrGrund` und damit den Vergleich.
+- **Offen:** Sichtprüfung der Sperr-Anzeige im Daily-Tracker (A5).
 
 ## 7 Abschluss

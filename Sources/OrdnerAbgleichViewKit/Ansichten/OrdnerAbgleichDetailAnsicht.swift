@@ -45,6 +45,14 @@ struct OrdnerAbgleichDetailAnsicht: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("ordnerAbgleich.vorschau.detail.entscheidung")
+                    if let sperre = viewModel.sperrHinweis(zeile) {
+                        Label(sperre, systemImage: "lock")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .accessibilityIdentifier("ordnerAbgleich.vorschau.detail.gesperrt")
+                    }
                 }
             }
             Section("Ort") {
