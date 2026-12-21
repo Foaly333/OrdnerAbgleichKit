@@ -398,7 +398,15 @@ nonisolated enum OrdnerManifest {
 
     /// Inhalt der Manifestdatei.
     static func inhalt(_ konfiguration: OrdnerAbgleichKonfiguration) -> OrdnerDateiInhalt {
-        OrdnerDateiInhalt(text: "formatVersion: \(konfiguration.formatVersion)\n")
+        var text = "formatVersion: \(konfiguration.formatVersion)\n"
+        // Zusatzfelder einzeln kodiert: deterministische Reihenfolge, YAML-sicher.
+        for (schluessel, wert) in konfiguration.manifestZusatz.sorted(by: { $0.key < $1.key })
+        where schluessel != "formatVersion" {
+            if let zeile = try? OrdnerYAML.kodiere([schluessel: wert]), let zeile = String(data: zeile, encoding: .utf8) {
+                text += zeile.hasSuffix("\n") ? zeile : zeile + "\n"
+            }
+        }
+        return OrdnerDateiInhalt(text: text)
     }
 
     /// Der Dateibestand ohne Manifest (der Leser der App sieht es nicht).

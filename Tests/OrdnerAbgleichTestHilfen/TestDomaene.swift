@@ -14,6 +14,8 @@
 //      mappen/<Mappe>/<Notiz>.notiz/notiz.yaml
 //      mappen/<Mappe>/<Notiz>.notiz/anhaenge/<Datei>  (Binärdaten, träge)
 //      ohne-mappe/<Notiz>.notiz/…
+//      bilder/<hash>.bin                            (inhaltsadressiert, von mehreren Notizen
+//                                                    geteilt; jede nennt sie in `bilder:`)
 //
 //  Lesbar (wird eingelesen): Titel, Text, Verweise, Anhänge, Lage (Mappe), Namen der
 //  Schlagworte. Nur Lesehilfe: die Titel hinter den Verweisen („siehe“).
@@ -41,6 +43,16 @@ nonisolated struct TestNotiz: Equatable, Sendable {
     var mappe: String?
     var siehe: [String] = []
     var anhaenge: [String: Data] = [:]
+    /// Inhaltsadressierte Bilder unter `bilder/<hash>.bin`, die mehrere Notizen teilen können.
+    var bilder: [Data] = []
+}
+
+/// Inhaltsadressierte Bilder der Testdomäne.
+nonisolated enum TestBild {
+    /// Dateiname aus dem Inhalt.
+    static func name(_ daten: Data) -> String { String(OrdnerHash.hex(daten).prefix(16)) + ".bin" }
+    /// Pfad im Ordner.
+    static func pfad(_ daten: Data) -> String { "bilder/" + name(daten) }
 }
 
 nonisolated struct TestZustand: Equatable, Sendable {
@@ -61,6 +73,8 @@ nonisolated struct TestNotizDokument: Equatable, Sendable {
     var siehe: [TestSiehe]
     /// Name → Inhalt (träge: nur Hash und Lader).
     var anhaenge: [String: OrdnerDateiInhalt]
+    /// Geteilte Bilder in der genannten Reihenfolge (träge).
+    var bilder: [OrdnerDateiInhalt] = []
 }
 
 nonisolated enum TestDokument: Equatable, Sendable {
@@ -81,6 +95,8 @@ nonisolated struct NotizDatei: Codable {
     var titel: String
     var text: String
     var siehe: [TestSiehe]?
+    /// Namen unter `bilder/`.
+    var bilder: [String]?
 }
 
 nonisolated struct SchlagwortDatei: Codable {
@@ -145,8 +161,17 @@ final class TestDomaene: OrdnerAbgleichDomaene {
             let basis = eltern + "/" + namen.vergib(titel: notiz.titel, kennung: kennung, endung: ".notiz")
             vergabe[eltern] = namen
             let siehe = notiz.siehe.map { TestSiehe(kennung: $0, titel: zustand.notizen[$0]?.titel) }
-            let datei = NotizDatei(kennung: kennung, titel: notiz.titel, text: notiz.text, siehe: siehe.isEmpty ? nil : siehe)
+            let bilder = notiz.bilder.map(TestBild.name)
+            let datei = NotizDatei(kennung: kennung, titel: notiz.titel, text: notiz.text, siehe: siehe.isEmpty ? nil : siehe,
+                                   bilder: bilder.isEmpty ? nil : bilder)
             dateien[basis + "/notiz.yaml"] = OrdnerDateiInhalt(try OrdnerYAML.kodiere(datei))
+            for daten in notiz.bilder {
+                // Geteilt: Jede Notiz nennt die Datei; der Inhalt ist derselbe.
+                dateien[TestBild.pfad(daten)] = OrdnerDateiInhalt(hash: OrdnerHash.hex(daten), groesse: daten.count) {
+                    zaehler.zaehle()
+                    return daten
+                }
+            }
             for (name, daten) in notiz.anhaenge {
                 // Träge: Hash jetzt, Bytes erst, wenn das Kit sie schreibt.
                 dateien[basis + "/anhaenge/" + name] = OrdnerDateiInhalt(hash: OrdnerHash.hex(daten), groesse: daten.count) {
@@ -197,7 +222,7 @@ final class TestDomaene: OrdnerAbgleichDomaene {
                 wurzeln.insert(teile[...i].joined(separator: "/"))
             }
         }
-        for wurzel in wurzeln.sorted() {
+        notizen: for wurzel in wurzeln.sorted() {
             let teile = dateien.filter { $0.key.hasPrefix(wurzel + "/") }
             verbraucht.formUnion(teile.keys)
             let bereich = OrdnerDateibereich(pfade: Set(teile.keys), ordner: [wurzel])
@@ -227,6 +252,18 @@ final class TestDomaene: OrdnerAbgleichDomaene {
             }
             var anhaenge: [String: OrdnerDateiInhalt] = [:]
             var eigene: [String: OrdnerDateiInhalt] = [yamlPfad: inhalt]
+            var bilder: [OrdnerDateiInhalt] = []
+            for name in datei.bilder ?? [] {
+                let pfad = "bilder/" + name
+                guard let bild = dateien[pfad] else {
+                    lesung.abgelehnt.append(OrdnerAbgelehnt(pfad: yamlPfad, grund: "Das Bild „\(name)“ fehlt.",
+                                                            kennung: kennung, art: TestArt.notiz, bereich: bereich))
+                    continue notizen
+                }
+                verbraucht.insert(pfad)
+                bilder.append(bild)
+                eigene[pfad] = bild
+            }
             for (pfad, anhang) in teile where pfad != yamlPfad {
                 if pfad.hasPrefix(wurzel + "/anhaenge/") {
                     anhaenge[String(pfad.dropFirst(wurzel.count + "/anhaenge/".count))] = anhang
@@ -237,7 +274,7 @@ final class TestDomaene: OrdnerAbgleichDomaene {
             }
             lesung.objekte.append(OrdnerObjekt(
                 kennung: kennung, art: TestArt.notiz, titel: datei.titel, pfad: yamlPfad, eltern: eltern,
-                dokument: .notiz(TestNotizDokument(text: datei.text, siehe: datei.siehe ?? [], anhaenge: anhaenge)),
+                dokument: .notiz(TestNotizDokument(text: datei.text, siehe: datei.siehe ?? [], anhaenge: anhaenge, bilder: bilder)),
                 dateien: eigene, ohneKennung: datei.kennung == nil))
         }
 
@@ -274,6 +311,7 @@ final class TestDomaene: OrdnerAbgleichDomaene {
                 "siehe": .menge(notiz.siehe.map { .text($0.kennung) }),
                 "anhaenge": .objekt(notiz.anhaenge.mapValues { .inhalt($0) }),
             ]
+            if !notiz.bilder.isEmpty { felder["bilder"] = .liste(notiz.bilder.map { .inhalt($0) }) }
             if umfang == .alles {
                 // Lesehilfe: Titel hinter den Verweisen — schreibt die App, liest sie nicht.
                 var titel: [String: OrdnerKanon] = [:]
@@ -312,7 +350,8 @@ final class TestDomaene: OrdnerAbgleichDomaene {
                 var anhaenge: [String: Data] = [:]
                 for (name, inhalt) in notiz.anhaenge { anhaenge[name] = try inhalt.daten() }
                 neu.notizen[kennung] = TestNotiz(titel: objekt.titel, text: notiz.text, mappe: objekt.eltern.map(inApp),
-                                                 siehe: notiz.siehe.map { inApp(OrdnerKennung($0.kennung)) }, anhaenge: anhaenge)
+                                                 siehe: notiz.siehe.map { inApp(OrdnerKennung($0.kennung)) }, anhaenge: anhaenge,
+                                                 bilder: try notiz.bilder.map { try $0.daten() })
             }
         }
         for zeile in auftrag.loeschen {

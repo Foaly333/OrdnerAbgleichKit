@@ -86,6 +86,9 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   „Abgleichen…“), Vorschau mit Gruppen, Abwahl je Zeile, Entscheidung je Konflikt- und
   Löschzeile, Detail mit Textvergleich, Ergebnisansicht
 - [~] K7 · `docs/referenz/ordner-abgleich.md`: Regeln des Kits und Anleitung „So dockt eine App an“
+- [~] K8 · Geteilte Blob-Dateien und Manifest-Zusatzfelder: Referenzzählung beim Entfernen über
+  alle Objekte des Abbilds (R12), keine Blockade bei inhaltsgleicher geteilter Datei,
+  `OrdnerAbgleichKonfiguration.manifestZusatz`; Testdomäne mit geteilten Bildern
 
 ## 5 Abnahme
 
@@ -169,5 +172,34 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
     beide Testtargets importieren es `@testable`. `TestUmgebung` bleibt im CoreKit-Testtarget.
 - **Offen:** A5 (Sichtprüfung im Daily-Tracker). `CLAUDE.md` des Pakets nennt die Testdomäne
   noch „im Testtarget“ — nachziehen. Kein Git-Tag für 0.1.0/0.2.0.
+
+### 2026-12-21 · K8 gebaut (geteilte Dateien, Manifest-Zusatz)
+
+- **Absicht:** Rückmeldung des ersten Abnehmers: Bilder liegen inhaltsadressiert unter
+  `bilder/<hash>.<ext>`, eine Datei gehört zu mehreren Objekten. Verhalten beim Hinausschreiben
+  und Entfernen prüfen und absichern; dazu informative Zusatzfelder im Manifest.
+- **Prüfung:** `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` →
+  CoreKit 54 Tests in 8 Suiten grün (neu: Suite „Geteilte Dateien und Manifest-Zusatz“, 8
+  Tests, je Ordner und Speicher-Ablage), ViewKit 23 Tests in 2 Suiten grün; iOS-Simulator-Build
+  grün. Gegenprobe: Die neue Suite gegen den alten Hinausplaner scheitert mit 20 Befunden in 4
+  Tests.
+- **Ergebnis:** Drei Fehler im Hinausplaner behoben (CHANGELOG 0.2.0, Referenz R8/R10/R12):
+  (1) Nannte ein Objekt eine geteilte Datei nicht mehr, während ein unangetastetes (Konflikt)
+  sie noch nannte, wanderte sie in den Papierkorb — alte Pfade wurden ohne Schutzprüfung
+  entfernt. (2) Ein Objekt mit einer geteilten Datei eines unangetasteten Objekts galt als
+  blockiert und behielt seinen alten Stand, obwohl die Datei inhaltsgleich vorlag. (3) Die alte
+  Fassung einer außen ersetzten geteilten Datei blieb nach dem Einlesen als „nicht
+  zugeordnet“ liegen.
+- **Änderung — Entscheidungen beim Bauen:**
+  - *Referenzzählung im Hinausplaner:* Entfernt wird (alte Pfade, „Im Ordner entfernen“, laut
+    Stand verwaiste Dateien) nur, was kein Objekt des neuen Abbilds nennt und nicht geschützt
+    ist. Das Sicherheitsverhalten (E5) bleibt: Es wird nur seltener entfernt; Verwaistes nur mit
+    dem Hash aus dem Stand.
+  - *Inhaltsgleich ist keine Blockade:* Eine geschützte Datei, die im Ordner schon den Inhalt
+    hat, den ein anderes Objekt schreiben will, steht im Auftrag (zählt als unverändert) und
+    blockiert nicht. Weicht der Inhalt ab, bleibt R8 (blockiert).
+  - *Manifest-Zusatz* als `[String: String]`, je Feld einzeln YAML-kodiert, sortiert —
+    deterministisch; API additiv (Standardwert leer).
+- **Offen:** keine.
 
 ## 7 Abschluss

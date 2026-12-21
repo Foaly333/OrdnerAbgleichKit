@@ -78,18 +78,34 @@ alles oder nichts. Scheitert es, ist der Bestand unverändert und der Ordner unb
 unangetastet (R2), bleibt die ganze Datei unverändert; die anderen gelten als blockiert und
 behalten ihren Stand-Eintrag.
 
+Liegt die gemeinsame Datei schon mit genau dem Inhalt im Ordner, den die anderen Objekte
+schreiben wollen, ist nichts zu tun, und sie gelten **nicht** als blockiert.
+
 **R9 · Verweise.** Das Kit lehnt Ordner-Objekte ab, deren Verweis oder Elternobjekt ins Leere
 oder auf eine falsche Art zeigt, die ihre Art wechseln oder sich über `enthaelt` selbst
 enthalten; ebenso jede Kennung, die mehrfach vorkommt (auch als innere Kennung). Beim Anwenden
 wird ein Objekt übersprungen, das auf ein nicht ausgewähltes neues Objekt verweist.
 
 **R10 · Manifest.** Das Kit schreibt `ordner.yaml` (`formatVersion`). Ist sie im Ordner höher als
-die der App, bricht der Abgleich ab. Der Leser der App sieht das Manifest nicht.
+die der App, bricht der Abgleich ab. Der Leser der App sieht das Manifest nicht. Zusatzfelder
+der App (`OrdnerAbgleichKonfiguration.manifestZusatz`, z. B. `app`, `schema`) stehen
+sortiert nach `formatVersion`; sie sind rein informativ, werden beim Lesen übergangen (wie
+jedes fremde Feld) und gehen in keine Signatur ein.
 
 **R11 · Große Dateien bleiben auf der Platte.** Inhalte ab `grosseDateiAb` (Standard 1 MiB)
 liest das Kit nur als Hash (gestreamt) und Datei-URL; die App liefert Binärdaten im Abbild träge
 (Hash + Lader). Geladen wird erst, wenn wirklich geschrieben oder eingelesen wird. Unveränderte
 Dateien werden nie geladen.
+
+**R12 · Geteilte Dateien.** Eine Datei darf zu mehreren Objekten gehören (z. B. ein
+inhaltsadressiertes Bild `bilder/<hash>.<ext>`, das jedes verweisende Objekt unter seinen
+Dateien nennt). Entfernt (in den Papierkorb) wird sie erst, wenn **kein** Objekt des neuen
+Abbilds sie mehr nennt — Referenzzählung über alle Objekte, auch unangetastete und
+blockierte — und sie nicht zu einem unangetasteten Objekt im Ordner gehört (R2, R8). Das gilt
+für alte Pfade, für „Im Ordner entfernen“ und für Dateien, die die App laut Stand für ein
+Objekt geschrieben hat und die nach einem Einlesen keiner mehr nennt (etwa die alte Fassung
+eines außen ersetzten Bildes); Letztere nur mit dem Hash aus dem Stand (R4), sonst bleiben sie
+als „nicht zugeordnet“ liegen. Der Stand führt die Datei bei jedem Objekt, das sie nennt.
 
 ## 3 So dockt eine App an
 

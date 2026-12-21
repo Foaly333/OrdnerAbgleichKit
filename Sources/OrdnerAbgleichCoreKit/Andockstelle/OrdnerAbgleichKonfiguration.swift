@@ -39,6 +39,11 @@ public nonisolated struct OrdnerAbgleichKonfiguration: Sendable, Equatable {
     /// Ab so vielen „außen gelöscht“ — und mehr als der Hälfte des Stands — warnt der
     /// Plan, und „In der App löschen“ braucht eine ausdrückliche Bestätigung.
     public var mindestLoeschungen: Int
+    /// Zusatzfelder der Manifestdatei, rein informativ (z. B. `app`, `schema`): Das Kit
+    /// schreibt sie nach `formatVersion` in Schlüsselreihenfolge, liest sie nie zurück
+    /// und nimmt sie in keine Signatur auf. Ein Schlüssel `formatVersion` wird
+    /// übergangen. Standard: keine.
+    public var manifestZusatz: [String: String]
 
     public init(
         manifest: String? = "ordner.yaml",
@@ -49,7 +54,8 @@ public nonisolated struct OrdnerAbgleichKonfiguration: Sendable, Equatable {
         ignorierteDateinamen: Set<String> = [".DS_Store"],
         appVerwalteteOrdner: [String] = [],
         grosseDateiAb: Int = 1 << 20,
-        mindestLoeschungen: Int = 20
+        mindestLoeschungen: Int = 20,
+        manifestZusatz: [String: String] = [:]
     ) {
         self.manifest = manifest
         self.formatVersion = formatVersion
@@ -60,6 +66,7 @@ public nonisolated struct OrdnerAbgleichKonfiguration: Sendable, Equatable {
         self.appVerwalteteOrdner = appVerwalteteOrdner
         self.grosseDateiAb = grosseDateiAb
         self.mindestLoeschungen = mindestLoeschungen
+        self.manifestZusatz = manifestZusatz
     }
 
     /// Die Leseregeln daraus (`.git` und der Papierkorb sind immer übergangen).

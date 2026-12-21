@@ -25,8 +25,31 @@ Vorschau-UI (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`, K6). Einbetten:
   Textvergleich, „Plan veraltet“ mit Neuberechnen; `accessibilityIdentifier` an allen
   Bedienelementen (Liste in der Referenz).
 
+### Neu — `OrdnerAbgleichCoreKit` (K8)
+
+- **`OrdnerAbgleichKonfiguration.manifestZusatz: [String: String]`** (Standard `[:]`, neuer
+  letzter Parameter `manifestZusatz:` im Initialisierer): informative Zusatzfelder der
+  Manifestdatei, z. B. `app`, `schema`. Geschrieben sortiert nach `formatVersion`, beim Lesen
+  übergangen, ohne Einfluss auf Signaturen; ein Schlüssel `formatVersion` wird übergangen.
+
+### Behoben — geteilte Dateien (K8, Referenz R12)
+
+- Eine Datei, die mehrere Objekte nennen (z. B. inhaltsadressierte Bilder), wurde in den
+  Papierkorb gelegt, wenn ein Objekt sie nicht mehr nannte, während ein anderes, unangetastetes
+  Objekt (Konflikt) sie noch nannte. Jetzt wird nur entfernt, was kein Objekt des neuen
+  Abbilds mehr nennt und was nicht geschützt ist (Referenzzählung, auch für „Im Ordner
+  entfernen“).
+- Ein Objekt, das eine geteilte Datei mit einem unangetasteten Objekt hat, galt als blockiert
+  („nicht geschrieben“), obwohl die Datei schon mit dem gewünschten Inhalt im Ordner lag. Jetzt
+  wird es abgeglichen; nur ein abweichender Inhalt blockiert weiterhin (R8).
+- Wird eine geteilte Datei außen ersetzt und eingelesen, wandert die alte Fassung, die die App
+  laut Stand geschrieben hat, in den Papierkorb — nur mit dem Hash aus dem Stand, sonst bleibt
+  sie als „nicht zugeordnet“ liegen.
+
 ### Tests
 
+- Neue Suite „Geteilte Dateien und Manifest-Zusatz“; die Testdomäne kennt inhaltsadressierte,
+  von Notizen geteilte Bilder (`bilder/<hash>.bin`).
 - Die Testdomäne liegt jetzt im Hilfstarget `OrdnerAbgleichTestHilfen` (kein Produkt) und
   dient den Tests von CoreKit und ViewKit; neues Testtarget `OrdnerAbgleichViewKitTests`.
 

@@ -17,6 +17,11 @@
 //  eingelesen wurden. Entfernen heißt: in den Papierkorb-Ordner verschieben. Eine alte
 //  Datei mit dem Inhalt einer neu zu schreibenden wird verschoben statt kopiert.
 //
+//  Geteilte Dateien (R12 in `docs/referenz/ordner-abgleich.md`): Entfernt wird nur,
+//  was kein Objekt des neuen Abbilds mehr nennt und was nicht geschützt ist. Liegt
+//  eine geschützte Datei schon mit dem Inhalt im Ordner, den ein anderes Objekt
+//  schreiben will, ist nichts zu tun — das Objekt gilt nicht als blockiert.
+//
 
 import Foundation
 
@@ -129,6 +134,20 @@ nonisolated enum OrdnerHinausPlaner {
             return geschuetztePfade.contains(s) || geschuetzteOrdner.contains { s.hasPrefix($0) }
         }
 
+        // Geteilte Dateien (R12): Eine Datei, die irgendein Objekt des neuen Abbilds
+        // nennt, wird nie entfernt — Referenzzählung über alle Objekte, auch über
+        // geschützte und blockierte.
+        var referenziert = Set<String>()
+        for objekt in neu.objekte.values {
+            for pfad in objekt.dateien.keys { referenziert.insert(schluessel(pfad)) }
+        }
+        func darfEntfernen(_ pfad: String) -> Bool {
+            !istGeschuetzt(pfad) && !referenziert.contains(schluessel(pfad))
+        }
+        // Hash jeder Ordnerdatei beim Lesen, nach Vergleichsschlüssel.
+        var gelesenNachSchluessel: [String: (pfad: String, hash: String)] = [:]
+        for (pfad, inhalt) in rechnung.ordnerDateien { gelesenNachSchluessel[schluessel(pfad)] = (pfad, inhalt.hash) }
+
         // Objekte des neuen Abbilds.
         var objektPfade = Set<String>()
         for (kennung, objekt) in neu.objekte {
@@ -140,6 +159,12 @@ nonisolated enum OrdnerHinausPlaner {
             var blockiert = false
             for (pfad, inhalt) in objekt.dateien {
                 if istGeschuetzt(pfad) {
+                    // Geschützt, aber im Ordner schon genau so (geteilte Datei eines
+                    // unangetasteten Objekts): nichts zu schreiben, keine Blockade.
+                    if gelesenNachSchluessel[schluessel(pfad)]?.hash == inhalt.hash {
+                        auftrag.schreiben[pfad] = inhalt
+                        continue
+                    }
                     blockiert = true
                     auftrag.hinweise.append("„\(pfad)“ (\(bezeichnung(objekt.art)) „\(objekt.titel)“) wurde nicht geschrieben: Dort liegt ein Objekt, das unangetastet bleibt.")
                     continue
@@ -167,10 +192,20 @@ nonisolated enum OrdnerHinausPlaner {
             default:
                 alleStammenVonDerApp = false
             }
-            for (pfad, inhalt) in alt.dateien where !neueSchluessel.contains(schluessel(pfad)) {
+            for (pfad, inhalt) in alt.dateien where !neueSchluessel.contains(schluessel(pfad)) && darfEntfernen(pfad) {
                 if alleStammenVonDerApp || eintrag?.dateien[pfad] == inhalt.hash {
                     auftrag.entfernen[pfad] = inhalt.hash
                 }
+            }
+            // Dateien, die die App für das Objekt geschrieben hat und die keiner mehr
+            // nennt (z. B. ein geteiltes Bild, das außen durch ein neues ersetzt wurde):
+            // nur mit unverändertem Hash laut Stand.
+            let altSchluessel = Set(alt.dateien.keys.map(schluessel))
+            for (pfad, hash) in eintrag?.dateien ?? [:] {
+                let s = schluessel(pfad)
+                guard !neueSchluessel.contains(s), !altSchluessel.contains(s), darfEntfernen(pfad),
+                      let vorhanden = gelesenNachSchluessel[s], vorhanden.hash == hash else { continue }
+                auftrag.entfernen[vorhanden.pfad] = hash
             }
         }
 
@@ -191,7 +226,7 @@ nonisolated enum OrdnerHinausPlaner {
         // die zugleich neu geschrieben wird (gemeinsame Datei), wird vorher gesichert.
         for kennung in entscheide.imOrdnerEntfernen.sorted() {
             guard let alt = rechnung.ordner.objekte[kennung] else { continue }
-            for (pfad, inhalt) in alt.dateien where !istGeschuetzt(pfad) {
+            for (pfad, inhalt) in alt.dateien where darfEntfernen(pfad) {
                 auftrag.imOrdnerEntfernen[pfad] = inhalt.hash
             }
         }
