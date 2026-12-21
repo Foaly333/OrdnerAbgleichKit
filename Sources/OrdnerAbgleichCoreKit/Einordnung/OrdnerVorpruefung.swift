@@ -5,7 +5,8 @@
 //  Vorprüfung der App gegen ihren Bestand beim Planen (Referenz R13,
 //  `OrdnerAbgleichDomaene.pruefeVorab`): Kandidaten sammeln, Ablehnungen in den Plan
 //  einarbeiten — `herein` wird abgelehnt (mit Folgewirkung wie R9), bei Konflikt und
-//  Löschung wird die bestandsändernde Entscheidung gesperrt.
+//  Löschung wird die bestandsändernde Entscheidung gesperrt. Schon vom Kit abgelehnte
+//  Objekte prüft die App mit, damit alle eigenständigen Gründe zugleich sichtbar sind (R14).
 //
 
 import Foundation
@@ -13,13 +14,17 @@ import Foundation
 nonisolated enum OrdnerVorpruefung {
 
     /// Kennungen der Zeilen, die die Vorprüfung betrifft: was eingelesen bzw. gelöscht
-    /// werden könnte.
-    static func kandidaten(_ plan: OrdnerAbgleichPlan) -> (einlesen: [OrdnerKennung], loeschen: [OrdnerKennung]) {
+    /// werden könnte, dazu vom Kit abgelehnte Objekte des Ordners (lesbar, aber an
+    /// Verweisen, Art oder Ring gescheitert).
+    static func kandidaten<D>(_ rechnung: OrdnerRechnung<D>) -> (einlesen: [OrdnerKennung], loeschen: [OrdnerKennung]) {
+        let plan = rechnung.plan
         var einlesen: [OrdnerKennung] = []
         var loeschen: [OrdnerKennung] = []
         for zeile in plan.zeilen {
             switch zeile.einordnung {
             case .herein, .konflikt, .inAppGeloescht:
+                if rechnung.ordner.objekte[zeile.kennung] != nil { einlesen.append(zeile.kennung) }
+            case .abgelehnt where rechnung.ordner.abgelehnteObjekte[zeile.kennung] != nil:
                 einlesen.append(zeile.kennung)
             case .aussenGeloescht where plan.darstellung(zeile.art).istBestandsobjekt:
                 loeschen.append(zeile.kennung)
@@ -37,6 +42,7 @@ nonisolated enum OrdnerVorpruefung {
                                                 domaene: D) -> OrdnerRechnung<D.Dokument> {
         var ergebnis = rechnung
         var herein: [OrdnerKennung: String] = [:]
+        var zusatz: [OrdnerKennung: String] = [:]
         var sperren: [OrdnerKennung: String] = [:]
         for zeile in rechnung.plan.zeilen {
             guard let roh = gruende[zeile.kennung] else { continue }
@@ -46,22 +52,38 @@ nonisolated enum OrdnerVorpruefung {
             case .konflikt, .inAppGeloescht: sperren[zeile.kennung] = grund
             case .aussenGeloescht where rechnung.plan.darstellung(zeile.art).istBestandsobjekt:
                 sperren[zeile.kennung] = grund
+            case .abgelehnt where rechnung.ordner.abgelehnteObjekte[zeile.kennung] != nil:
+                zusatz[zeile.kennung] = grund
             default: break
             }
         }
-        guard !herein.isEmpty || !sperren.isEmpty else { return rechnung }
+        guard !herein.isEmpty || !sperren.isEmpty || !zusatz.isEmpty else { return rechnung }
 
-        if !herein.isEmpty {
-            // Wie eine Ablehnung des Kits: aus dem Ordner nach `abgelehnt`, Fixpunkt über
-            // Lage und Verweise, dann neu einordnen.
-            ergebnis.ordner = OrdnerVerweisPruefung.pruefe(rechnung.ordner, gegen: rechnung.app, domaene: domaene,
-                                                          vorab: herein)
-            let zeilen = OrdnerEinordner.ordne(app: rechnung.app, ordner: ergebnis.ordner, stand: rechnung.stand,
-                                               domaene: domaene)
+        if !herein.isEmpty || !zusatz.isEmpty {
+            var ordner = rechnung.ordner
+            // Weiterer eigener Grund an einer schon abgelehnten Zeile: anhängen; eine
+            // Folge-Ablehnung wird damit ursächlich.
+            var ergaenzt = Set<OrdnerKennung>()
+            for index in ordner.abgelehnt.indices {
+                guard let kennung = ordner.abgelehnt[index].kennung, let grund = zusatz[kennung],
+                      ergaenzt.insert(kennung).inserted else { continue }
+                ordner.abgelehnt[index].grund += " " + grund
+                ordner.abgelehnt[index].folgeVon = []
+            }
+            if !herein.isEmpty {
+                // Wie eine Ablehnung des Kits: aus dem Ordner nach `abgelehnt`, Fixpunkt über
+                // Lage und Verweise.
+                ordner = OrdnerVerweisPruefung.pruefe(ordner, gegen: rechnung.app, domaene: domaene, vorab: herein)
+                OrdnerUnveraendertPruefung.trenne(&ordner, app: rechnung.app, stand: rechnung.stand,
+                                                  ordnerDateien: rechnung.ordnerDateien)
+            }
+            ergebnis.ordner = ordner
+            let zeilen = OrdnerEinordner.ordne(app: rechnung.app, ordner: ordner, stand: rechnung.stand, domaene: domaene)
             var arten: [OrdnerArt: OrdnerArtDarstellung] = [:]
             for art in Set(zeilen.map(\.art)) { arten[art] = rechnung.plan.arten[art] ?? domaene.darstellung(art) }
             ergebnis.plan.zeilen = zeilen
             ergebnis.plan.arten = arten
+            ergebnis.plan.nichtZugeordnet = OrdnerRechner.nichtZugeordnet(ordner, app: rechnung.app)
         }
         for i in ergebnis.plan.zeilen.indices {
             guard let grund = sperren[ergebnis.plan.zeilen[i].kennung] else { continue }

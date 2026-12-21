@@ -120,6 +120,7 @@ nonisolated enum OrdnerHinausPlaner {
         var geschuetzteOrdner: [String] = []
         for kennung in auftrag.geschuetzt {
             for pfad in (rechnung.ordner.objekte[kennung]?.dateien ?? [:]).keys { geschuetztePfade.insert(schluessel(pfad)) }
+            for pfad in (rechnung.ordner.unveraendert[kennung]?.dateien ?? [:]).keys { geschuetztePfade.insert(schluessel(pfad)) }
             for pfad in (neu.objekte[appKennung[kennung] ?? kennung]?.dateien ?? [:]).keys {
                 geschuetztePfade.insert(schluessel(pfad))
             }
@@ -174,10 +175,11 @@ nonisolated enum OrdnerHinausPlaner {
             }
             if blockiert { auftrag.blockiert.insert(kennung) } else { auftrag.vollstaendig.insert(kennung) }
 
-            // Alte Dateien desselben Objekts im Ordner.
-            guard let alt = rechnung.ordner.objekte[imPlan] else { continue }
-            let neueSchluessel = Set(objekt.dateien.keys.map(schluessel))
+            // Alte Dateien desselben Objekts im Ordner — auch einer abgelehnten Fassung,
+            // die gegenüber dem Stand unverändert ist (R14; sie stammt von der App).
             let eintrag = stand?[imPlan]
+            guard let alt = altDateien(imPlan, rechnung: rechnung) else { continue }
+            let neueSchluessel = Set(objekt.dateien.keys.map(schluessel))
             let alleStammenVonDerApp: Bool
             switch plan.zeile(imPlan)?.einordnung {
             case .herein?, .nichtUebernommen?, .hinaus(.umbenennen)?:
@@ -188,13 +190,13 @@ nonisolated enum OrdnerHinausPlaner {
                 // wandert in den Papierkorb.
                 alleStammenVonDerApp = true
             case .hinaus?, .unveraendert?:
-                alleStammenVonDerApp = eintrag.map { $0.signaturAlles == alt.signaturAlles } ?? false
+                alleStammenVonDerApp = eintrag.map { $0.signaturAlles == (alt.signaturAlles ?? $0.signaturAlles) } ?? false
             default:
                 alleStammenVonDerApp = false
             }
-            for (pfad, inhalt) in alt.dateien where !neueSchluessel.contains(schluessel(pfad)) && darfEntfernen(pfad) {
-                if alleStammenVonDerApp || eintrag?.dateien[pfad] == inhalt.hash {
-                    auftrag.entfernen[pfad] = inhalt.hash
+            for (pfad, hash) in alt.dateien where !neueSchluessel.contains(schluessel(pfad)) && darfEntfernen(pfad) {
+                if alleStammenVonDerApp || eintrag?.dateien[pfad] == hash {
+                    auftrag.entfernen[pfad] = hash
                 }
             }
             // Dateien, die die App für das Objekt geschrieben hat und die keiner mehr
@@ -225,9 +227,9 @@ nonisolated enum OrdnerHinausPlaner {
         // „Im Ordner entfernen“: alle Dateien des Objekts in den Papierkorb. Eine Datei,
         // die zugleich neu geschrieben wird (gemeinsame Datei), wird vorher gesichert.
         for kennung in entscheide.imOrdnerEntfernen.sorted() {
-            guard let alt = rechnung.ordner.objekte[kennung] else { continue }
-            for (pfad, inhalt) in alt.dateien where darfEntfernen(pfad) {
-                auftrag.imOrdnerEntfernen[pfad] = inhalt.hash
+            guard let alt = altDateien(kennung, rechnung: rechnung) else { continue }
+            for (pfad, hash) in alt.dateien where darfEntfernen(pfad) {
+                auftrag.imOrdnerEntfernen[pfad] = hash
             }
         }
 
@@ -241,5 +243,15 @@ nonisolated enum OrdnerHinausPlaner {
         for pfad in auftrag.imOrdnerEntfernen.keys { auftrag.entfernen.removeValue(forKey: pfad) }
         auftrag.hinweise = Array(Set(auftrag.hinweise)).sorted()
         return auftrag
+    }
+
+    /// Dateien eines Objekts im Ordner (Pfad → SHA-256) und seine Signatur „alles“; bei
+    /// einer unveränderten abgelehnten Fassung (R14) die Dateien ohne Signatur — sie
+    /// entspricht dem Stand.
+    private static func altDateien<Dokument>(_ kennung: OrdnerKennung, rechnung: OrdnerRechnung<Dokument>)
+        -> (dateien: [String: String], signaturAlles: String?)? {
+        if let alt = rechnung.ordner.objekte[kennung] { return (alt.dateien.mapValues(\.hash), alt.signaturAlles) }
+        if let alt = rechnung.ordner.unveraendert[kennung] { return (alt.dateien, nil) }
+        return nil
     }
 }

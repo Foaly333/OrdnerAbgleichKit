@@ -57,20 +57,28 @@ public nonisolated enum OrdnerEinordner {
     /// Ordnet jede Kennung aus App, Ordner und abgelehnten Dateien ein.
     static func ordne<D: OrdnerAbgleichDomaene>(app: OrdnerLeseErgebnis<D.Dokument>, ordner: OrdnerLeseErgebnis<D.Dokument>,
                                                 stand: OrdnerAbgleichStand?, domaene: D) -> [OrdnerPlanZeile] {
-        // Abgelehntes: nie „gelöscht“, nie hinausgeschrieben.
-        var abgelehnt: [OrdnerKennung: (art: OrdnerArt?, pfad: String, gruende: [String])] = [:]
+        // Abgelehntes: nie „gelöscht“, nie hinausgeschrieben. Folge-Ablehnung nur, wenn
+        // keiner der Gründe ein eigener ist (Referenz R14).
+        var abgelehnt: [OrdnerKennung: Ablehnung] = [:]
         for eintrag in ordner.abgelehnt {
             for kennung in kennungen(von: eintrag, app: app, stand: stand) {
-                abgelehnt[kennung, default: (eintrag.art, eintrag.pfad, [])].gruende.append(eintrag.grund)
+                var a = abgelehnt[kennung] ?? Ablehnung(art: eintrag.art, pfad: eintrag.pfad)
+                a.gruende.append(eintrag.grund)
+                if eintrag.folgeVon.isEmpty { a.eigen = true } else { a.folgeVon.formUnion(eintrag.folgeVon) }
+                abgelehnt[kennung] = a
             }
         }
         for eintrag in app.abgelehnt {
             guard let kennung = eintrag.kennung else { continue }
-            abgelehnt[kennung, default: (eintrag.art, eintrag.pfad, [])].gruende.append("Im Bestand: " + eintrag.grund)
+            var a = abgelehnt[kennung] ?? Ablehnung(art: eintrag.art, pfad: eintrag.pfad)
+            a.gruende.append("Im Bestand: " + eintrag.grund)
+            a.eigen = true
+            abgelehnt[kennung] = a
         }
 
         var alle = Set(app.objekte.keys).union(ordner.objekte.keys)
         alle.formUnion(abgelehnt.keys)
+        alle.formUnion(ordner.unveraendert.keys)
         let titel = titelNachKennung(app: app, ordner: ordner)
 
         var zeilen: [OrdnerPlanZeile] = []
@@ -78,25 +86,38 @@ public nonisolated enum OrdnerEinordner {
             let a = app.objekte[kennung]
             let o = ordner.objekte[kennung]
             let s = stand?[kennung]
+            // Abgelehnt, aber gegenüber dem Stand unverändert: Die Ordnerseite gilt als
+            // gleich dem Stand — sie käme nicht herein und blockiert nichts (R14).
+            let unveraendert = o == nil && abgelehnt[kennung] == nil ? ordner.unveraendert[kennung] : nil
             var zeile = OrdnerPlanZeile(
                 kennung: kennung,
                 art: o?.art ?? a?.art ?? abgelehnt[kennung]?.art ?? s?.art ?? .datei,
                 titel: o?.titel ?? a?.titel ?? s?.pfad ?? abgelehnt[kennung]?.pfad ?? kennung.text,
                 einordnung: .unveraendert,
                 appPfad: a?.pfad,
-                ordnerPfad: o?.pfad ?? abgelehnt[kennung]?.pfad,
+                ordnerPfad: o?.pfad ?? abgelehnt[kennung]?.pfad ?? (unveraendert == nil ? nil : s?.pfad ?? unveraendert?.pfad),
                 standPfad: s?.pfad,
                 ohneKennung: o?.ohneKennung ?? false
             )
             if let eintrag = abgelehnt[kennung] {
                 zeile.einordnung = .abgelehnt(grund: eintrag.gruende.joined(separator: " "))
+                zeile.folgeVon = eintrag.eigen ? [] : eintrag.folgeVon.sorted()
                 zeilen.append(zeile)
                 continue
             }
+            let ordnerPaar: OrdnerSignaturPaar? = o.map { OrdnerSignaturPaar($0) }
+                ?? (unveraendert != nil ? s.map { OrdnerSignaturPaar($0) } : nil)
             guard var einordnung = entscheide(
-                app: a.map { OrdnerSignaturPaar($0) }, ordner: o.map { OrdnerSignaturPaar($0) },
-                stand: s.map { OrdnerSignaturPaar($0) }, pfadGleich: a?.pfad == o?.pfad
+                app: a.map { OrdnerSignaturPaar($0) }, ordner: ordnerPaar,
+                stand: s.map { OrdnerSignaturPaar($0) }, pfadGleich: a?.pfad == (o?.pfad ?? zeile.ordnerPfad)
             ) else { continue }
+            if let unveraendert {
+                // Ohne lesbare Ordnerfassung gibt es nichts wieder einzulesen.
+                if case .inAppGeloescht = einordnung { zeile.sperrGrund = unveraendert.grund }
+                zeile.einordnung = einordnung
+                zeilen.append(zeile)
+                continue
+            }
 
             switch einordnung {
             case .herein(let art):
@@ -117,6 +138,15 @@ public nonisolated enum OrdnerEinordner {
         }
         ergaenzeVerwendungen(&zeilen, app: app, domaene: domaene)
         return sortiert(zeilen, domaene: domaene)
+    }
+
+    /// Gesammelte Ablehnungen einer Kennung beim Einordnen.
+    private struct Ablehnung {
+        var art: OrdnerArt?
+        var pfad: String
+        var gruende: [String] = []
+        var folgeVon: Set<OrdnerKennung> = []
+        var eigen = false
     }
 
     static func sortiert<D: OrdnerAbgleichDomaene>(_ zeilen: [OrdnerPlanZeile], domaene: D) -> [OrdnerPlanZeile] {
@@ -280,27 +310,46 @@ nonisolated enum OrdnerVerweisPruefung {
         }
         func bezeichnung(_ art: OrdnerArt) -> String { domaene.darstellung(art).bezeichnung }
 
-        // Ein Objekt kann seine Art nicht wechseln.
-        var gruende: [OrdnerKennung: String] = [:]
+        // Ein Objekt kann seine Art nicht wechseln. Gründe der Vorprüfung kommen dazu —
+        // alle eigenständigen Gründe stehen nebeneinander, keiner verdeckt den anderen.
+        var gruende: [OrdnerKennung: Gruende] = [:]
         for (kennung, objekt) in ergebnis.objekte {
             if let art = bestandArt[kennung], art != objekt.art {
-                gruende[kennung] = "Die Kennung gehört in der App zu einem Objekt der Art \(bezeichnung(art))."
+                gruende[kennung, default: Gruende()].eigene.append(
+                    "Die Kennung gehört in der App zu einem Objekt der Art \(bezeichnung(art)).")
             }
         }
-        gruende.merge(vorab) { eigener, _ in eigener }
+        for (kennung, grund) in vorab.sorted(by: { $0.key < $1.key }) where ergebnis.objekte[kennung] != nil {
+            gruende[kennung, default: Gruende()].eigene.append(grund)
+        }
         lehneAb(gruende, in: &ergebnis)
 
         while true {
             var bekannt = bestandArt
             for (kennung, objekt) in ergebnis.objekte { bekannt[kennung] = objekt.art }
-            var neu: [OrdnerKennung: String] = [:]
+            // Im Ordner abgelehnte Objekte, die die App nicht kennt: Was an ihnen hängt,
+            // ist eine Folge-Ablehnung.
+            var abgelehntImOrdner: [OrdnerKennung: String] = [:]
+            for eintrag in ergebnis.abgelehnt {
+                guard let kennung = eintrag.kennung, abgelehntImOrdner[kennung] == nil else { continue }
+                if let objekt = ergebnis.abgelehnteObjekte[kennung] {
+                    abgelehntImOrdner[kennung] = "\(bezeichnung(objekt.art)) „\(objekt.titel)“"
+                } else {
+                    let art = eintrag.art.map(bezeichnung) ?? "Objekt"
+                    abgelehntImOrdner[kennung] = "\(art) \(kennung.text) (\(eintrag.pfad))"
+                }
+            }
+            var neu: [OrdnerKennung: Gruende] = [:]
             for (kennung, objekt) in ergebnis.objekte {
-                var meldungen: [String] = []
+                var g = Gruende()
                 func unbekannt(_ ziel: OrdnerKennung, stelle: String) {
                     if let objekt = nichtGewaehlt[ziel] {
-                        meldungen.append("\(stelle): \(bezeichnung(objekt.art)) „\(objekt.titel)“ ist neu im Ordner, aber nicht zur Übernahme ausgewählt.")
+                        g.eigene.append("\(stelle): \(bezeichnung(objekt.art)) „\(objekt.titel)“ ist neu im Ordner, aber nicht zur Übernahme ausgewählt.")
+                    } else if let beschreibung = abgelehntImOrdner[ziel] {
+                        g.folge.append("\(stelle): hängt am abgelehnten Objekt \(beschreibung).")
+                        g.folgeVon.insert(ziel)
                     } else {
-                        meldungen.append("\(stelle): Die Kennung \(ziel.text) gibt es weder im Ordner noch in der App.")
+                        g.eigene.append("\(stelle): verweist auf \(ziel.text), das es weder im Ordner noch in der App gibt.")
                     }
                 }
                 if let eltern = objekt.eltern, bekannt[eltern] == nil {
@@ -313,12 +362,14 @@ nonisolated enum OrdnerVerweisPruefung {
                     }
                     if !verweis.arten.isEmpty, !verweis.arten.contains(art) {
                         let erwartet = verweis.arten.map(bezeichnung).sorted().joined(separator: " oder ")
-                        meldungen.append("\(verweis.stelle): \(verweis.ziel.text) ist \(bezeichnung(art)), erwartet \(erwartet).")
+                        g.eigene.append("\(verweis.stelle): \(verweis.ziel.text) ist \(bezeichnung(art)), erwartet \(erwartet).")
                     }
                 }
-                if !meldungen.isEmpty { neu[kennung] = meldungen.joined(separator: " ") }
+                if !g.istLeer { neu[kennung] = g }
             }
-            if neu.isEmpty { neu = ringe(ergebnis.objekte, app: app.objekte, domaene: domaene) }
+            if neu.isEmpty {
+                neu = ringe(ergebnis.objekte, app: app.objekte, domaene: domaene).mapValues { Gruende(eigene: [$0]) }
+            }
             if neu.isEmpty { break }
             lehneAb(neu, in: &ergebnis)
         }
@@ -326,12 +377,22 @@ nonisolated enum OrdnerVerweisPruefung {
         return ergebnis
     }
 
-    private static func lehneAb<X>(_ gruende: [OrdnerKennung: String], in ergebnis: inout OrdnerLeseErgebnis<X>) {
-        for (kennung, grund) in gruende {
+    /// Gründe einer Ablehnung: eigene und solche, die nur an anderen Ablehnungen hängen.
+    struct Gruende {
+        var eigene: [String] = []
+        var folge: [String] = []
+        var folgeVon: Set<OrdnerKennung> = []
+        var istLeer: Bool { eigene.isEmpty && folge.isEmpty }
+    }
+
+    private static func lehneAb<X>(_ gruende: [OrdnerKennung: Gruende], in ergebnis: inout OrdnerLeseErgebnis<X>) {
+        for (kennung, g) in gruende {
             guard let objekt = ergebnis.objekte.removeValue(forKey: kennung) else { continue }
+            ergebnis.abgelehnteObjekte[kennung] = objekt
             ergebnis.abgelehnt.append(OrdnerAbgelehnt(
-                pfad: objekt.pfad, grund: grund, kennung: kennung, art: objekt.art,
-                bereich: OrdnerDateibereich(pfade: Set(objekt.dateien.keys).union([objekt.pfad]))))
+                pfad: objekt.pfad, grund: (g.eigene + g.folge).joined(separator: " "), kennung: kennung, art: objekt.art,
+                bereich: OrdnerDateibereich(pfade: Set(objekt.dateien.keys).union([objekt.pfad])),
+                folgeVon: g.eigene.isEmpty ? g.folgeVon.sorted() : []))
         }
     }
 
@@ -387,13 +448,119 @@ nonisolated enum OrdnerRechner {
         var hinweise = try OrdnerManifest.pruefe(ordnerDateien, konfiguration: konfiguration)
         let app = try OrdnerLeser.lies(OrdnerManifest.ohne(abbild.dateien, konfiguration), seite: .app, domaene: domaene)
         let gelesen = try OrdnerLeser.lies(OrdnerManifest.ohne(ordnerDateien, konfiguration), seite: .ordner, domaene: domaene)
-        let ordner = OrdnerVerweisPruefung.pruefe(gelesen, gegen: app, domaene: domaene)
+        var ordner = OrdnerVerweisPruefung.pruefe(gelesen, gegen: app, domaene: domaene)
+        OrdnerUnveraendertPruefung.trenne(&ordner, app: app, stand: stand, ordnerDateien: ordnerDateien)
         let zeilen = OrdnerEinordner.ordne(app: app, ordner: ordner, stand: stand, domaene: domaene)
         var arten: [OrdnerArt: OrdnerArtDarstellung] = [:]
         for art in Set(zeilen.map(\.art)) { arten[art] = domaene.darstellung(art) }
         hinweise += abbild.hinweise
-        let plan = OrdnerAbgleichPlan(zeilen: zeilen, nichtZugeordnet: ordner.nichtZugeordnet, hinweise: hinweise, arten: arten)
+        let plan = OrdnerAbgleichPlan(zeilen: zeilen, nichtZugeordnet: nichtZugeordnet(ordner, app: app),
+                                      hinweise: hinweise, arten: arten)
         return OrdnerRechnung(abbild: abbild, app: app, ordner: ordner, ordnerDateien: ordnerDateien, stand: stand, plan: plan)
+    }
+
+    /// Dateien ohne Objekt für die Anzeige — ohne die, die ein Objekt noch nennt
+    /// (Referenzzählung wie R12: Ordner, Abgelehntes, Abbild der App). Für den Neubeginn
+    /// zählt weiter die ungefilterte Liste des Lesers.
+    static func nichtZugeordnet<D>(_ ordner: OrdnerLeseErgebnis<D>, app: OrdnerLeseErgebnis<D>) -> [String] {
+        guard !ordner.nichtZugeordnet.isEmpty else { return [] }
+        let s = OrdnerNamen.vergleichsschluessel
+        var genannt = Set<String>()
+        for objekt in Array(ordner.objekte.values) + Array(ordner.abgelehnteObjekte.values) + Array(app.objekte.values) {
+            for pfad in objekt.dateien.keys { genannt.insert(s(pfad)) }
+        }
+        for eintrag in ordner.unveraendert.values {
+            for pfad in eintrag.dateien.keys { genannt.insert(s(pfad)) }
+        }
+        let bereiche = (ordner.abgelehnt + ordner.unveraendertAbgelehnt + app.abgelehnt).map(\.bereich)
+        return ordner.nichtZugeordnet.filter { pfad in
+            !genannt.contains(s(pfad)) && !bereiche.contains { $0.enthaelt(pfad) }
+        }
+    }
+}
+
+// MARK: - Unveränderte abgelehnte Fassungen
+
+/// Grundsatz (Referenz R14): Eine Ordnerfassung, die gegenüber dem Stand unverändert ist,
+/// wird nicht eingelesen. Scheitert ihr Lesen oder ihre Verweisprüfung nur, weil sich
+/// **anderes** geändert hat (z. B. ein Objekt, auf das sie verweist, wurde außen gelöscht),
+/// darf sie weder als „abgelehnt“ gelten noch das Hinausschreiben der App-Fassung blockieren.
+nonisolated enum OrdnerUnveraendertPruefung {
+
+    /// Verschiebt Ablehnungen, deren Dateien genau dem Stand entsprechen, aus `abgelehnt`
+    /// nach `unveraendert`. Ausgenommen: Kennungen mit einem lesbaren Objekt, mit einer
+    /// Ablehnung im Abbild der App oder ohne Stand-Eintrag; eine Datei, die mehrere Objekte
+    /// trägt, nur wenn alle unverändert sind.
+    static func trenne<D>(_ ordner: inout OrdnerLeseErgebnis<D>, app: OrdnerLeseErgebnis<D>,
+                          stand: OrdnerAbgleichStand?, ordnerDateien: [String: OrdnerDateiInhalt]) {
+        guard let stand, !ordner.abgelehnt.isEmpty else { return }
+        let s = OrdnerNamen.vergleichsschluessel
+        var vorhanden: [String: (pfad: String, hash: String)] = [:]
+        for (pfad, inhalt) in ordnerDateien { vorhanden[s(pfad)] = (pfad, inhalt.hash) }
+        let appAbgelehnt = Set(app.abgelehnt.compactMap(\.kennung))
+
+        var kennungenJeEintrag: [[OrdnerKennung]] = []
+        var eintraegeJeKennung: [OrdnerKennung: [Int]] = [:]
+        for (index, eintrag) in ordner.abgelehnt.enumerated() {
+            let kennungen = OrdnerEinordner.kennungen(von: eintrag, app: app, stand: stand)
+            kennungenJeEintrag.append(kennungen)
+            for kennung in kennungen { eintraegeJeKennung[kennung, default: []].append(index) }
+        }
+
+        // Dateien der Ablehnungen einer Kennung — gleich dem Stand?
+        var gleich: [OrdnerKennung: [String: String]] = [:]
+        for (kennung, indizes) in eintraegeJeKennung {
+            guard ordner.objekte[kennung] == nil, !appAbgelehnt.contains(kennung),
+                  let eintrag = stand[kennung] else { continue }
+            var dateien: [String: String] = [:]
+            for index in indizes {
+                let abgelehnt = ordner.abgelehnt[index]
+                for pfad in [abgelehnt.pfad] + Array(abgelehnt.bereich.pfade) {
+                    if let datei = vorhanden[s(pfad)] { dateien[datei.pfad] = datei.hash }
+                }
+                for unter in abgelehnt.bereich.ordner {
+                    let praefix = s(unter) + "/"
+                    for (schluessel, datei) in vorhanden where schluessel.hasPrefix(praefix) {
+                        dateien[datei.pfad] = datei.hash
+                    }
+                }
+            }
+            guard !dateien.isEmpty, !eintrag.dateien.isEmpty else { continue }
+            var standNachSchluessel: [String: String] = [:]
+            for (pfad, hash) in eintrag.dateien { standNachSchluessel[s(pfad)] = hash }
+            let ordnerGleich = dateien.allSatisfy { standNachSchluessel[s($0.key)] == $0.value }
+            let standGleich = eintrag.dateien.allSatisfy { vorhanden[s($0.key)]?.hash == $0.value }
+            if ordnerGleich, standGleich { gleich[kennung] = dateien }
+        }
+        guard !gleich.isEmpty else { return }
+
+        // Fixpunkt: Eine Ablehnung wandert nur, wenn alle ihre Kennungen wandern, und eine
+        // Kennung nur mit allen ihren Ablehnungen.
+        var frei = Set(gleich.keys)
+        var beweglich = Set<Int>()
+        while true {
+            beweglich = Set(kennungenJeEintrag.indices.filter { index in
+                let kennungen = kennungenJeEintrag[index]
+                return !kennungen.isEmpty && kennungen.allSatisfy(frei.contains)
+            })
+            let weiter = frei.filter { (eintraegeJeKennung[$0] ?? []).allSatisfy(beweglich.contains) }
+            if weiter == frei { break }
+            frei = weiter
+        }
+        var verschoben = Set<Int>()
+        for kennung in frei.sorted() {
+            guard let dateien = gleich[kennung] else { continue }
+            let indizes = eintraegeJeKennung[kennung] ?? []
+            let eintraege = indizes.map { ordner.abgelehnt[$0] }
+            ordner.unveraendert[kennung] = OrdnerUnveraendertAbgelehnt(
+                pfad: eintraege.first?.pfad ?? stand[kennung]?.pfad ?? kennung.text,
+                grund: eintraege.map(\.grund).joined(separator: " "),
+                dateien: dateien)
+            verschoben.formUnion(indizes)
+        }
+        guard !verschoben.isEmpty else { return }
+        ordner.unveraendertAbgelehnt += verschoben.sorted().map { ordner.abgelehnt[$0] }
+        ordner.abgelehnt = ordner.abgelehnt.indices.filter { !verschoben.contains($0) }.map { ordner.abgelehnt[$0] }
     }
 }
 

@@ -426,7 +426,7 @@ struct OrdnerRundlaufTests {
             Issue.record("Verweis ins Leere nicht abgelehnt")
             return
         }
-        #expect(grund.contains("gibt es weder"))
+        #expect(grund.contains("das es weder im Ordner noch in der App gibt"))
 
         let ergebnis = try await u.wendeAn(plan, auswahl: [OrdnerKennung(x)])
         #expect(ergebnis.eingelesen.uebersprungen.map(\.kennung) == [OrdnerKennung(x)])

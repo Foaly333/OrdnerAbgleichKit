@@ -80,15 +80,24 @@ public nonisolated struct OrdnerAbgelehnt: Sendable, Equatable {
     public var art: OrdnerArt?
     /// Dateien, die das Abgelehnte belegt: Sie werden weder überschrieben noch entfernt.
     public var bereich: OrdnerDateibereich
+    /// Folge-Ablehnung: Das Objekt ist für sich lesbar, hängt aber an diesen abgelehnten
+    /// Objekten (z. B. ein Verweis auf ein Objekt, dessen Datei abgelehnt ist). Leer: Die
+    /// Ablehnung hat einen eigenen Grund. Die Vorschau zeigt Folge-Ablehnungen getrennt
+    /// von den ursächlichen (Referenz R14).
+    public var folgeVon: [OrdnerKennung]
 
-    /// - Parameter bereich: ohne Angabe genau `pfad`.
+    /// - Parameters:
+    ///   - bereich: ohne Angabe genau `pfad`.
+    ///   - folgeVon: abgelehnte Objekte, an denen diese Ablehnung hängt; leer, wenn sie einen
+    ///     eigenen Grund hat.
     public init(pfad: String, grund: String, kennung: OrdnerKennung? = nil, art: OrdnerArt? = nil,
-                bereich: OrdnerDateibereich? = nil) {
+                bereich: OrdnerDateibereich? = nil, folgeVon: [OrdnerKennung] = []) {
         self.pfad = pfad
         self.grund = grund
         self.kennung = kennung
         self.art = art
         self.bereich = bereich ?? OrdnerDateibereich(pfade: [pfad])
+        self.folgeVon = folgeVon
     }
 }
 
@@ -133,6 +142,15 @@ public nonisolated struct OrdnerLeseErgebnis<Dokument: Sendable>: Sendable {
     public var abgelehnt: [OrdnerAbgelehnt] = []
     /// Sortiert.
     public var nichtZugeordnet: [String] = []
+    /// Vom Kit abgelehnte Objekte (Verweise, Art, Ring, Vorprüfung) in ihrer gelesenen Form —
+    /// für die Vorprüfung der App, damit alle Gründe auf einmal sichtbar werden.
+    var abgelehnteObjekte: [OrdnerKennung: OrdnerObjekt<Dokument>] = [:]
+    /// Abgelehnte Fassungen, die gegenüber dem Stand **unverändert** sind (Referenz R14):
+    /// Kennung → Dateien im Ordner (Pfad → SHA-256). Sie kämen nicht herein; für den
+    /// Vergleich gilt die Ordnerseite als gleich dem Stand.
+    var unveraendert: [OrdnerKennung: OrdnerUnveraendertAbgelehnt] = [:]
+    /// Die Ablehnungen hinter `unveraendert` (für Gründe und Neubeginn).
+    var unveraendertAbgelehnt: [OrdnerAbgelehnt] = []
 
     public init(objekte: [OrdnerKennung: OrdnerObjekt<Dokument>] = [:], abgelehnt: [OrdnerAbgelehnt] = [],
                 nichtZugeordnet: [String] = []) {
@@ -140,6 +158,16 @@ public nonisolated struct OrdnerLeseErgebnis<Dokument: Sendable>: Sendable {
         self.abgelehnt = abgelehnt
         self.nichtZugeordnet = nichtZugeordnet
     }
+}
+
+/// Eine abgelehnte Fassung im Ordner, die gegenüber dem Stand unverändert ist.
+nonisolated struct OrdnerUnveraendertAbgelehnt: Sendable, Equatable {
+    /// Hauptpfad für die Anzeige.
+    var pfad: String
+    /// Grund der Ablehnung (wirkt nur, wenn die Fassung doch hereinkommen soll).
+    var grund: String
+    /// Dateien im Ordner: Pfad → SHA-256 (gleich dem Stand).
+    var dateien: [String: String]
 }
 
 /// Welche Seite der Leser gerade liest — für Prüfungen, die nur für den Ordner gelten.

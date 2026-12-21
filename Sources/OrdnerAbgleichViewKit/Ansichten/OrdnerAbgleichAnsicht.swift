@@ -109,7 +109,7 @@ public struct OrdnerAbgleichAnsicht: View {
                 OrdnerAbgleichVorschauAnsicht(viewModel: vorschau) { viewModel.schliesseVorschau() }
             }
         }
-        .onAppear { viewModel.aktualisiere() }
+        .onAppear { viewModel.erscheint() }
     }
 
     // MARK: - Ordner
@@ -232,7 +232,14 @@ public struct OrdnerAbgleichAnsicht: View {
 
             if let meldung = viewModel.abgleichMeldung {
                 Label {
-                    Text(meldung).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(meldung).fixedSize(horizontal: false, vertical: true)
+                        if let zeitpunkt = viewModel.abgleichMeldungZeitpunkt {
+                            Text("Geprüft um \(zeitpunkt.formatted(date: .omitted, time: .shortened)).")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 } icon: {
                     Image(systemName: "checkmark.circle").foregroundStyle(.green)
                 }

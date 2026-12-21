@@ -212,12 +212,36 @@ public nonisolated struct OrdnerEinleseBericht: Sendable, Equatable {
 
 // MARK: - Standard-Differenz
 
+/// Wie die Vorschau ein Feld der Standard-Differenz zeigt
+/// (`OrdnerStandardDifferenz.differenz(alt:neu:altKanon:neuKanon:titel:anzeige:)`).
+public nonisolated enum OrdnerFeldAnzeige: Sendable, Equatable {
+    /// Ein kurzer, lesbar formatierter Wert, z. B. „22:00–06:00“ oder „3 Bilder“.
+    case wert(String)
+    /// Ein Langtext mit echten Zeilenumbrüchen; die Vorschau vergleicht ihn zeilenweise
+    /// und hebt geänderte Zeilen hervor.
+    case text(String)
+    /// Das Feld erscheint nicht in der Differenz.
+    case ausblenden
+}
+
 /// Differenz aus dem lesbaren Kanon: je Feld der obersten Ebene alt/neu, dazu die
-/// Lage und die Texte geänderter Dateien (UTF-8, im Speicher).
+/// Lage und die Texte geänderter Dateien (UTF-8, im Speicher). Ein Textfeld mit
+/// Zeilenumbruch erscheint als Textvergleich, nicht als Feld.
 public nonisolated enum OrdnerStandardDifferenz {
 
     public static func differenz<D>(alt: OrdnerObjekt<D>?, neu: OrdnerObjekt<D>, altKanon: OrdnerKanon?,
                                     neuKanon: OrdnerKanon, titel: [OrdnerKennung: String]) -> OrdnerDifferenz {
+        differenz(alt: alt, neu: neu, altKanon: altKanon, neuKanon: neuKanon, titel: titel) { _, _ in nil }
+    }
+
+    /// Wie oben, mit lesbarer Darstellung je Feld durch die App.
+    /// - Parameter anzeige: Feldname (oberste Ebene des Kanons) und Wert → Darstellung;
+    ///   `nil` heißt Standard (Text unverändert, mit Zeilenumbruch als Textvergleich, sonst
+    ///   die kanonische Form). Sie wird nur für Felder gerufen, deren Kanon sich unterscheidet;
+    ///   ist eine Seite `.text`, vergleicht die Vorschau beide Seiten als Text.
+    public static func differenz<D>(alt: OrdnerObjekt<D>?, neu: OrdnerObjekt<D>, altKanon: OrdnerKanon?,
+                                    neuKanon: OrdnerKanon, titel: [OrdnerKennung: String],
+                                    anzeige: (_ feld: String, _ wert: OrdnerKanon) -> OrdnerFeldAnzeige?) -> OrdnerDifferenz {
         var differenz = OrdnerDifferenz()
         func lage(_ kennung: OrdnerKennung?) -> String? {
             guard let kennung else { return nil }
@@ -232,10 +256,28 @@ public nonisolated enum OrdnerStandardDifferenz {
         }
         let altFelder = felder(altKanon)
         let neuFelder = felder(neuKanon)
-        for name in Set(altFelder.keys).union(neuFelder.keys).sorted() {
-            let a = altFelder[name].map(text)
-            let n = neuFelder[name].map(text)
-            if a != n { differenz.felder.append(OrdnerFeldAenderung(feld: name, alt: a, neu: n)) }
+        func darstellung(_ name: String, _ wert: OrdnerKanon?) -> OrdnerFeldAnzeige? {
+            guard let wert else { return nil }
+            if let eigene = anzeige(name, wert) { return eigene }
+            if case .text(let t) = wert, t.contains("\n") { return .text(t) }
+            return .wert(text(wert))
+        }
+        for name in Set(altFelder.keys).union(neuFelder.keys).sorted() where altFelder[name] != neuFelder[name] {
+            let a = darstellung(name, altFelder[name])
+            let n = darstellung(name, neuFelder[name])
+            if a == .ausblenden || n == .ausblenden { continue }
+            func roh(_ d: OrdnerFeldAnzeige?) -> String? {
+                switch d {
+                case .wert(let w)?, .text(let w)?: w
+                default: nil
+                }
+            }
+            let istText = { (d: OrdnerFeldAnzeige?) in if case .text = d { true } else { false } }
+            if istText(a) || istText(n) {
+                differenz.texte.append(OrdnerTextAenderung(bezeichnung: name, alt: roh(a), neu: roh(n)))
+            } else {
+                differenz.felder.append(OrdnerFeldAenderung(feld: name, alt: roh(a), neu: roh(n)))
+            }
         }
         func relativ<X>(_ objekt: OrdnerObjekt<X>?) -> [String: OrdnerDateiInhalt] {
             guard let objekt else { return [:] }

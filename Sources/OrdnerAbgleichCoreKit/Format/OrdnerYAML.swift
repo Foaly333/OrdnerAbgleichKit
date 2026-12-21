@@ -94,12 +94,132 @@ public nonisolated enum OrdnerYAML {
             return Data(roh.utf8)
         }
         let mengen = [["uuid", "titel"], ["uuid"]] + fluss
-        let text = try Yams.serialize(
-            node: gestalte(knoten, tiefe: 0, fluss: mengen),
-            width: -1,
-            allowUnicode: true
-        )
+        let text = try serialisiere(gestalte(knoten, tiefe: 0, fluss: mengen))
         return Data(text.utf8)
+    }
+
+    /// Serialisiert einen Knotenbaum als lesbares UTF-8-YAML — für Apps, die ihre Dateien
+    /// als Knotenbaum bauen statt über `Codable`. Gegenüber `Yams.serialize`:
+    /// - Zeichen außerhalb der BMP (Emoji wie 👥) stehen als Zeichen, nicht als
+    ///   `"\U0001F465"` (libyaml hält sie für nicht druckbar).
+    /// - Texte (Tag `str`) im einfachen Stil, die ein YAML-1.1- oder -1.2-Leser als Zahl,
+    ///   Wahrheitswert, Uhrzeit, Datum oder `null` läse (`00:00`, `yes`, `~`, `0x1f` …),
+    ///   stehen in einfachen Anführungszeichen (`brauchtAnfuehrungszeichen(_:)`).
+    /// Ohne Zeilenumbruch nach Breite; die Ausgabe hängt nur vom Knotenbaum ab.
+    public static func serialisiere(_ knoten: Node) throws -> String {
+        var ersetzt = false
+        let vorbereitet = bereite(knoten, ersetzt: &ersetzt)
+        let text = try Yams.serialize(node: vorbereitet, width: -1, allowUnicode: true)
+        return ersetzt ? stelleZeichenHer(text) : text
+    }
+
+    /// Ob ein Text ohne Anführungszeichen von einem YAML-1.1- oder -1.2-Leser als etwas
+    /// anderes als Text gelesen würde: leer, `null`/`~`, Wahrheitswerte (`yes`, `no`, `on`,
+    /// `off`, `y`, `n`, `true` … in allen üblichen Schreibweisen), Zahlen (auch `1_000`,
+    /// `0x1f`, `0o17`, `0b101`, `.5`, `1e3`, `.inf`, `.nan`), Sexagesimales und
+    /// Uhrzeiten (`1:30`, `00:00`, `12:30:15`), Datum und Zeitpunkt, `<<` und `=`.
+    public static func brauchtAnfuehrungszeichen(_ text: String) -> Bool {
+        if text.isEmpty { return true }
+        if text.wholeMatch(of: #/~|null|Null|NULL|<<|=/#) != nil { return true }
+        if text.wholeMatch(of: #/y|Y|yes|Yes|YES|n|N|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF/#) != nil {
+            return true
+        }
+        // Ganzzahlen (dezimal, binär, oktal, hexadezimal, mit Unterstrichen).
+        if text.wholeMatch(of: #/[-+]?(0b[01_]+|0o?[0-7_]+|0x[0-9a-fA-F_]+|[0-9][0-9_]*)/#) != nil { return true }
+        // Sexagesimal und Uhrzeiten, auch mit Nachkommastellen.
+        if text.wholeMatch(of: #/[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?/#) != nil { return true }
+        // Gleitkommazahlen.
+        if text.wholeMatch(of: #/[-+]?([0-9][0-9_]*)?\.[0-9_]*([eE][-+]?[0-9]+)?/#) != nil, text.contains(where: \.isNumber) {
+            return true
+        }
+        if text.wholeMatch(of: #/[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+/#) != nil { return true }
+        if text.wholeMatch(of: #/[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)/#) != nil { return true }
+        // Datum und Zeitpunkt.
+        if text.wholeMatch(of: #/[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(([Tt]|[ \t]+).*)?/#) != nil { return true }
+        return false
+    }
+
+    // MARK: Serialisieren
+
+    private static let platzhalterAnfang: Unicode.Scalar = "\u{E000}"
+    private static let platzhalterEnde: Unicode.Scalar = "\u{E001}"
+
+    /// Quotet mehrdeutige Texte und ersetzt Zeichen außerhalb der BMP durch Platzhalter
+    /// aus dem privaten Bereich, die libyaml als druckbar ausgibt.
+    private static func bereite(_ knoten: Node, ersetzt: inout Bool) -> Node {
+        switch knoten {
+        case .scalar(let skalar):
+            var stil = skalar.style
+            let istText = Resolver.default.resolveTag(of: knoten) == .str
+            // libyaml quotet Texte mit Zeichen außerhalb der BMP doppelt (und escaped sie);
+            // mit Platzhaltern genügt wieder der einfache Stil, sofern der Text es zulässt.
+            if istText, stil == .doubleQuoted, skalar.string.unicodeScalars.contains(where: { $0.value > 0xFFFF }),
+               !skalar.string.contains("\n") {
+                stil = .any
+            }
+            if (stil == .plain || stil == .any), istText,
+               !skalar.string.contains("\n"), brauchtAnfuehrungszeichen(skalar.string) {
+                stil = .singleQuoted
+            }
+            let text = platzhalter(skalar.string, ersetzt: &ersetzt)
+            return .scalar(Node.Scalar(text, skalar.tag, stil))
+        case .mapping(let mapping):
+            var paare: [(Node, Node)] = []
+            for (k, v) in mapping { paare.append((bereite(k, ersetzt: &ersetzt), bereite(v, ersetzt: &ersetzt))) }
+            return .mapping(Node.Mapping(paare, mapping.tag, mapping.style))
+        case .sequence(let sequenz):
+            return .sequence(Node.Sequence(sequenz.map { bereite($0, ersetzt: &ersetzt) }, sequenz.tag, sequenz.style))
+        case .alias:
+            return knoten
+        }
+    }
+
+    private static func platzhalter(_ text: String, ersetzt: inout Bool) -> String {
+        guard text.unicodeScalars.contains(where: { $0.value > 0xFFFF }),
+              !text.unicodeScalars.contains(where: { $0 == platzhalterAnfang || $0 == platzhalterEnde }) else { return text }
+        var ergebnis = String.UnicodeScalarView()
+        for skalar in text.unicodeScalars {
+            if skalar.value > 0xFFFF {
+                ergebnis.append(platzhalterAnfang)
+                ergebnis.append(contentsOf: String(skalar.value, radix: 16, uppercase: true).unicodeScalars)
+                ergebnis.append(platzhalterEnde)
+            } else {
+                ergebnis.append(skalar)
+            }
+        }
+        ersetzt = true
+        return String(ergebnis)
+    }
+
+    private static func stelleZeichenHer(_ text: String) -> String {
+        var ergebnis = String.UnicodeScalarView()
+        var puffer: String.UnicodeScalarView?
+        for skalar in text.unicodeScalars {
+            if var offen = puffer {
+                if skalar == platzhalterEnde {
+                    if let wert = UInt32(String(offen), radix: 16), let zeichen = Unicode.Scalar(wert) {
+                        ergebnis.append(zeichen)
+                    } else {
+                        ergebnis.append(platzhalterAnfang)
+                        ergebnis.append(contentsOf: offen)
+                        ergebnis.append(skalar)
+                    }
+                    puffer = nil
+                } else {
+                    offen.append(skalar)
+                    puffer = offen
+                }
+            } else if skalar == platzhalterAnfang {
+                puffer = String.UnicodeScalarView()
+            } else {
+                ergebnis.append(skalar)
+            }
+        }
+        if let offen = puffer {
+            ergebnis.append(platzhalterAnfang)
+            ergebnis.append(contentsOf: offen)
+        }
+        return String(ergebnis)
     }
 
     /// Liest ein Dokument aus UTF-8-YAML, ohne Schemaprüfung.

@@ -2,7 +2,7 @@
 titel: Ordner-Abgleich – Regeln und Anleitung
 typ: referenz
 status: gültig
-stand: 2026-12-21
+stand: 2026-12-22
 ---
 
 # Ordner-Abgleich – Regeln und Anleitung
@@ -85,6 +85,11 @@ schreiben wollen, ist nichts zu tun, und sie gelten **nicht** als blockiert.
 oder auf eine falsche Art zeigt, die ihre Art wechseln oder sich über `enthaelt` selbst
 enthalten; ebenso jede Kennung, die mehrfach vorkommt (auch als innere Kennung). Beim Anwenden
 wird ein Objekt übersprungen, das auf ein nicht ausgewähltes neues Objekt verweist.
+Meldungen: Ein Ziel, das es weder im Ordner noch in der App gibt, heißt „<Stelle>: verweist auf
+<Kennung>, das es weder im Ordner noch in der App gibt.“; ein Ziel, das im Ordner liegt, aber
+abgelehnt ist, „<Stelle>: hängt am abgelehnten Objekt <Art> „<Titel>“.“ (Folge-Ablehnung, R14).
+Alle eigenständigen Gründe eines Objekts werden gesammelt (Verweisprüfung des Kits, Vorprüfung
+der App, Art), nicht nur der erste.
 
 **R10 · Manifest.** Das Kit schreibt `ordner.yaml` (`formatVersion`). Ist sie im Ordner höher als
 die der App, bricht der Abgleich ab. Der Leser der App sieht das Manifest nicht. Zusatzfelder
@@ -123,6 +128,37 @@ einen Grund:
 Gesperrte Entscheidungen tragen den Grund in `OrdnerPlanZeile.sperrGrund`; ohne Entscheidung
 bleibt die Zeile unangetastet (R2). `wendeAn` rechnet den Plan samt Vorprüfung neu; urteilt die
 App jetzt anders (der Bestand hat sich seit der Vorschau geändert), ist der Plan veraltet (R5).
+Die Vorprüfung bekommt auch abgelehnte neue oder geänderte Ordnerfassungen (`.abgelehnt`-Zeilen,
+deren Objekt der Leser lesen konnte), damit ihr Grund neben dem des Kits steht.
+
+**R14 · Nur was wirklich hereinkäme, wird geprüft.** Eine Ordnerfassung, die seit dem letzten
+Abgleich **unverändert** ist (alle Dateien des Objekts — Pfad, `bereich` — gleichen exakt den
+Hashes im Stand, in beide Richtungen), wird nicht eingelesen. Lehnt der Leser sie ab (etwa weil
+ein Verweisziel im Ordner fehlt), gilt sie trotzdem als „Ordner = Stand“: Sie blockiert weder
+Einordnung noch Hinausschreiben, und eine geänderte App-Fassung wird ganz normal hinaus
+geschrieben (`hinaus`), auch im selben Lauf wie das Löschen ihres Verweisziels und bei „In
+Ordner schreiben“. Teilen sich mehrere Kennungen einen abgelehnten Bereich, gilt das nur, wenn
+**alle** unverändert sind. Ist die App-Fassung gelöscht, ist „Im Ordner entfernen“ möglich,
+„Wieder einlesen“ gesperrt (`sperrGrund` = Grund des Lesers). Eine außen geänderte, abgelehnte
+Fassung bleibt abgelehnt und geschützt (R2, R4).
+
+Folge-Ablehnungen: Ein Objekt, das **nur** abgelehnt ist, weil es an einem abgelehnten
+**neuen** Objekt hängt (Lage oder Verweis), trägt `OrdnerPlanZeile.folgeVon` (Kennungen der
+Ursachen) und `istFolgeAblehnung`; die Vorschau zeigt solche Zeilen als eingeklappte
+Untergruppe hinter den ursächlichen. Ein Verweis auf ein abgelehntes **geändertes** Objekt
+bleibt gültig (es ist in der App bekannt). Leser der App können `OrdnerAbgelehnt.folgeVon`
+selbst setzen, wenn sie eine Datei nur wegen eines anderen abgelehnten Eintrags ablehnen.
+
+Verwaiste Dateien: `nichtZugeordnet` (Hinweis „bleibt liegen“) nennt nur Dateien, die kein
+gelesenes oder abgelehntes Objekt im Ordner, kein Objekt der App und kein Stand-Eintrag einer
+unveränderten Fassung nennt — dieselbe Referenzzählung wie R12.
+
+**R15 · YAML-Ausgabe.** `OrdnerYAML.kodiere` und `OrdnerYAML.serialisiere(_:)` (für Apps, die
+Knotenbäume bauen) schreiben Zeichen außerhalb der BMP (Emoji wie 👥) als UTF-8, nicht als
+`"\U0001F465"`, und setzen Texte, die ein YAML-1.1- oder -1.2-Leser als Zahl, Wahrheitswert,
+Uhrzeit, Datum oder `null` läse (`00:00`, `12:30`, `1:30`, `yes`, `no`, `on`, `y`, `~`,
+`1_000`, `0x1f`, `2026-12-22` …), in einfache Anführungszeichen
+(`OrdnerYAML.brauchtAnfuehrungszeichen(_:)`).
 
 ## 3 So dockt eine App an
 
@@ -177,6 +213,7 @@ abseits des MainActors und darf keinen veränderlichen Zustand der Klasse lesen 
 | `kanon(_:umfang:)` | Titel und alle Felder des Dokuments selbst aufnehmen; Art und Eltern setzt das Kit. Reihenfolgen ohne Bedeutung als `.menge`, Dateien als `.inhalt(…)` (nur Hash). |
 | `verweise(_:)` | Jede Kennung, auf die das Objekt zeigt, mit erlaubten Arten und Stelle; `enthaelt: true` für Enthalten-Beziehungen (Ringprüfung). |
 | `wendeAn(_:)` | Transaktion (R7). Einlesen in Auftragsreihenfolge (Eltern zuerst), nur Geändertes setzen, für `ohneKennung` eine neue Kennung vergeben und in `vergebeneKennungen` melden; Verweise auf vorläufige Kennungen damit auflösen. Einzelnes Unübernehmbares → `uebersprungen[kennung] = grund`. Löschen über `auftrag.loeschen`, gelöschte Kennungen nach `geloescht`. |
+| `differenz(alt:neu:titel:)` (optional) | Standard ist `OrdnerStandardDifferenz` über den lesbaren Kanon: je Feld der obersten Ebene die kanonische Form, Textfelder mit Zeilenumbruch als Textvergleich. Lesbarer wird es mit `OrdnerStandardDifferenz.differenz(alt:neu:altKanon:neuKanon:titel:anzeige:)`: je Feld `.wert("22:00–06:00")` (Zeitstempel, Dauer, Anzahl …), `.text(langtext)` (zeilenweiser Vergleich) oder `.ausblenden`; `nil` heißt Standard. Wer `OrdnerDifferenz` selbst baut: kurze Werte nach `felder`, Langtexte mit echten Zeilenumbrüchen nach `texte`. |
 | `pruefeVorab(_:)` (optional) | Regeln, die den Bestand brauchen (R13): z. B. „die Art einer Kategorie ändert sich nicht, solange Einträge daran hängen“, „kein Verschieben in eine Kategorie anderer Form“, „keine Kategorie löschen, an der Einträge hängen“. `auftrag.einlesen` (herein, Konflikt, in der App gelöscht; Fassung im Ordner und in der App, Eltern zuerst), `auftrag.loeschen` (außen gelöscht), `auftrag.app`, `auftrag.ordner` zum Nachschlagen. Grund als verständlicher deutscher Satz. Nichts ändern, deterministisch bleiben. Dieselben Regeln in `wendeAn` als Rückfall (→ `uebersprungen`) schaden nicht. |
 
 ### 3.4 Beispiel (aus der Testdomäne)
@@ -376,12 +413,19 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
   geändert, Im Ordner verschoben (je mit Haken, „Alle“/„Keine“), Konflikte, Außen gelöscht, In
   der App gelöscht (je mit Entscheidungsmenü und „Alle entscheiden“), Abgelehnt (mit Grund),
   Wird hinausgeschrieben (ab 50 Zeilen nur Zähler je Art, Liste aufklappbar), Nicht übernommen.
+  In „Abgelehnt“ stehen ursächliche Ablehnungen zuerst; Folge-Ablehnungen (R14) bilden eine
+  eingeklappte Untergruppe „Als Folge abgelehnt (n)“, der Zähler lautet dann „u + n als Folge“.
   Gruppen mit mehr als 500 Zeilen beginnen eingeklappt; Zuordnung und Zähler rechnet das
   ViewModel einmal je Plan, die Listen sind lazy.
 - **Zeile:** Symbol und Bezeichnung aus `darstellung(_:)`, Titel, Pfad in Kurzform, Status und
   Kurzfassung der Differenz. Ohne Entscheidung steht an der Zeile „Ohne Entscheidung: bleibt
   unangetastet“ (R2). Sperrt die Vorprüfung der App eine Entscheidung (R13), fehlt sie im Menü,
   und an der Zeile steht „„<Entscheidung>“ ist nicht möglich: <Grund>“.
+- **Einstieg:** Erscheint die Einstiegsansicht, liest sie Ordner und Stand neu; eine Meldung
+  „stimmen überein“ eines früheren Abgleichs entfällt (sie trägt „Geprüft um …“). Nach einem
+  Lauf ohne Abweichung wird der Status ebenfalls neu gelesen.
+- **Texte** mit Anzahl stehen in Einzahl und Mehrzahl richtig („1 Objekt, das …“, „1 Datei …
+  bleibt liegen“).
 - **Kopf:** Zähler je Gruppe, Stand, Neubeginn-Hinweis (R6), Massenlösch-Warnung (R6) in Rot.
   Bei der Warnung ist „Alle: In der App löschen“ gesperrt, und jedes einzelne „In der App
   löschen“ braucht eine zweite Bestätigung.
@@ -422,6 +466,7 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
 | `ordnerAbgleich.vorschau.gruppe.<gruppe>.hinweis` | Erklärung unter dem Kopf |
 | `ordnerAbgleich.vorschau.gruppe.<gruppe>.alle`, `.keine` | Auswahl der ganzen Gruppe (nur „herein“) |
 | `ordnerAbgleich.vorschau.gruppe.<gruppe>.sammel` | Menü „Alle entscheiden“; Einträge `….sammel.<entscheidung>` und `….sammel.offen` |
+| `ordnerAbgleich.vorschau.gruppe.abgelehnt.folgen` | eingeklappte Untergruppe „Als Folge abgelehnt (n)“ (R14) |
 | `ordnerAbgleich.vorschau.gruppe.hinaus.liste` | aufklappbare Liste „Alle n Objekte zeigen“ |
 | `ordnerAbgleich.vorschau.zeile` | Zeile (öffnet das Detail; Label „<Art> „<Titel>“, <Status>…“) |
 | `ordnerAbgleich.vorschau.zeile.haken` | Haken einer „herein“-Zeile (Wert „ausgewählt“/„nicht ausgewählt“) |

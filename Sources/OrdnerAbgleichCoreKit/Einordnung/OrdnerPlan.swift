@@ -170,11 +170,15 @@ public nonisolated struct OrdnerPlanZeile: Sendable, Equatable, Identifiable {
     /// (`OrdnerAbgleichDomaene.pruefeVorab`) sperrt die Entscheidung, die den Bestand
     /// ändern würde (`OrdnerEntscheidung.gesperrte(fuer:)`); hier steht ihr Grund.
     public var sperrGrund: String?
+    /// Bei „abgelehnt“: Folge-Ablehnung — die Zeile hängt nur an diesen abgelehnten
+    /// Objekten (Verweis, Lage). Leer bei einer ursächlichen Ablehnung (Referenz R14).
+    public var folgeVon: [OrdnerKennung]
 
     public init(kennung: OrdnerKennung, art: OrdnerArt, titel: String, einordnung: OrdnerEinordnung,
                 appPfad: String? = nil, ordnerPfad: String? = nil, standPfad: String? = nil,
                 ohneKennung: Bool = false, ueberschreibtAussen: Bool = false, differenz: OrdnerDifferenz? = nil,
-                verwendetIn: [OrdnerVerwendung] = [], inhalte: [OrdnerKennung] = [], sperrGrund: String? = nil) {
+                verwendetIn: [OrdnerVerwendung] = [], inhalte: [OrdnerKennung] = [], sperrGrund: String? = nil,
+                folgeVon: [OrdnerKennung] = []) {
         self.kennung = kennung
         self.art = art
         self.titel = titel
@@ -188,6 +192,12 @@ public nonisolated struct OrdnerPlanZeile: Sendable, Equatable, Identifiable {
         self.verwendetIn = verwendetIn
         self.inhalte = inhalte
         self.sperrGrund = sperrGrund
+        self.folgeVon = folgeVon
+    }
+
+    /// Abgelehnt nur als Folge anderer Ablehnungen (`folgeVon` nicht leer).
+    public var istFolgeAblehnung: Bool {
+        if case .abgelehnt = einordnung { !folgeVon.isEmpty } else { false }
     }
 
     /// Nur „herein“ hat einen Haken und lässt sich in der Vorschau abwählen; Konflikte

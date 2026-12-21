@@ -110,10 +110,12 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
 
     /// Fragt die App nach Ablehnungen gegen ihren Bestand und arbeitet sie in den Plan ein.
     private func vorpruefe(_ rechnung: OrdnerRechnung<Domaene.Dokument>) async -> OrdnerRechnung<Domaene.Dokument> {
-        let kandidaten = OrdnerVorpruefung.kandidaten(rechnung.plan)
+        let kandidaten = OrdnerVorpruefung.kandidaten(rechnung)
         guard !kandidaten.einlesen.isEmpty || !kandidaten.loeschen.isEmpty else { return rechnung }
         let plan = rechnung.plan
-        let einlesen = Self.geordnet(kandidaten.einlesen.compactMap { rechnung.ordner.objekte[$0] }, domaene: domaene)
+        let einlesen = Self.geordnet(kandidaten.einlesen.compactMap {
+            rechnung.ordner.objekte[$0] ?? rechnung.ordner.abgelehnteObjekte[$0]
+        }, domaene: domaene)
             .compactMap { objekt in
                 plan.zeile(objekt.kennung).map {
                     OrdnerEinleseZeile(zeile: $0, ordner: objekt, app: rechnung.app.objekte[objekt.kennung])
@@ -258,10 +260,10 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         if !blockiert.isEmpty {
             let namen = blockiert.prefix(3).map { "\(bezeichnung($0.art)) „\($0.titel)“" }.joined(separator: ", ")
             let rest = blockiert.count > 3 ? " und \(blockiert.count - 3) weitere" : ""
-            hinweise.append("\(blockiert.count) von \(hinaus.count) Objekt(en) zum Hinausschreiben wurden nicht vollständig geschrieben: \(namen)\(rest).")
+            hinweise.append("\(blockiert.count) von \(OrdnerZahlwort.anzahl(hinaus.count, "Objekt", "Objekten")) zum Hinausschreiben \(blockiert.count == 1 ? "wurde" : "wurden") nicht vollständig geschrieben: \(namen)\(rest).")
         }
         if ergebnis.geschrieben.isEmpty, ergebnis.verschoben.isEmpty, ergebnis.entfernt.isEmpty {
-            hinweise.append("Die Vorschau nannte \(hinaus.count) Objekt(e) zum Hinausschreiben, im Ordner hat sich aber keine Datei geändert.")
+            hinweise.append("Die Vorschau nannte \(OrdnerZahlwort.anzahl(hinaus.count, "Objekt", "Objekte")) zum Hinausschreiben, im Ordner hat sich aber keine Datei geändert.")
         }
         return hinweise
     }
@@ -298,7 +300,7 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
                                                         verworfen: verworfen, zeitpunkt: jetzt())
         var hinweise = ergebnis
         if !neu.abgelehnt.isEmpty {
-            hinweise.append("\(neu.abgelehnt.count) Objekt(e) der App fehlen im Abgleichsstand: "
+            hinweise.append("\(OrdnerZahlwort.anzahl(neu.abgelehnt.count, "Objekt", "Objekte")) der App \(neu.abgelehnt.count == 1 ? "fehlt" : "fehlen") im Abgleichsstand: "
                 + neu.abgelehnt.prefix(3).map { "\($0.pfad) (\($0.grund))" }.joined(separator: "; "))
         }
         return hinweise
@@ -386,7 +388,7 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
                                                    ablage: ablage, fortschritt: fortschritt)
         ergebnis.hinweise = Self.vorhinweise(rechnung) + ergebnis.eingelesen.hinweise
         if let korb = ergebnis.hinaus.papierkorb {
-            ergebnis.hinweise.append("\(ergebnis.inPapierkorb) Datei(en) liegen jetzt im Papierkorb-Ordner „\(korb)“ des Abgleichsordners.")
+            ergebnis.hinweise.append("\(OrdnerZahlwort.anzahl(ergebnis.inPapierkorb, "Datei liegt", "Dateien liegen")) jetzt im Papierkorb-Ordner „\(korb)“ des Abgleichsordners.")
         }
         return ergebnis
     }

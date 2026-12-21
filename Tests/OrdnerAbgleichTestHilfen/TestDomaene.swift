@@ -124,12 +124,21 @@ final class TestDomaene: OrdnerAbgleichDomaene {
 
     var zustand: TestZustand
     var scheitertBeimEinlesen = false
+    /// Wie eine App mit Folgewirkung: Wird eine Notiz gelöscht, entfernt die App die
+    /// Verweise anderer Notizen auf sie (diese ändern sich in der App mit).
+    var loeschenEntferntVerweise = false
     nonisolated let konfiguration: OrdnerAbgleichKonfiguration
     nonisolated let ladeZaehler = LadeZaehler()
+    /// Wie ein Leser, der Verweise selbst auflöst (z. B. weil er ohne das Ziel den Inhalt
+    /// nicht deuten kann): Eine Notiz, deren „siehe“ auf keine im selben Dateibestand
+    /// lesbare Notiz zeigt, lehnt schon der Leser ab — nicht erst die Verweisprüfung des Kits.
+    nonisolated let strengeVerweise: Bool
 
-    init(_ zustand: TestZustand = TestZustand(), konfiguration: OrdnerAbgleichKonfiguration = .init(grosseDateiAb: 64)) {
+    init(_ zustand: TestZustand = TestZustand(), konfiguration: OrdnerAbgleichKonfiguration = .init(grosseDateiAb: 64),
+         strengeVerweise: Bool = false) {
         self.zustand = zustand
         self.konfiguration = konfiguration
+        self.strengeVerweise = strengeVerweise
     }
 
     nonisolated func darstellung(_ art: OrdnerArt) -> OrdnerArtDarstellung {
@@ -278,6 +287,23 @@ final class TestDomaene: OrdnerAbgleichDomaene {
                 dateien: eigene, ohneKennung: datei.kennung == nil))
         }
 
+        if strengeVerweise {
+            let lesbar = Set(lesung.objekte.filter { $0.art == TestArt.notiz }.map(\.kennung))
+            var behalten: [OrdnerObjekt<TestDokument>] = []
+            for objekt in lesung.objekte {
+                guard case .notiz(let notiz) = objekt.dokument,
+                      let fehlt = notiz.siehe.first(where: { !lesbar.contains(OrdnerKennung($0.kennung)) }) else {
+                    behalten.append(objekt)
+                    continue
+                }
+                lesung.abgelehnt.append(OrdnerAbgelehnt(
+                    pfad: objekt.pfad, grund: "siehe: Notiz \(fehlt.kennung) ist im Ordner nicht lesbar.",
+                    kennung: objekt.kennung, art: TestArt.notiz,
+                    bereich: OrdnerDateibereich(pfade: Set(objekt.dateien.keys))))
+            }
+            lesung.objekte = behalten
+        }
+
         // Schlagworte: mehrere Objekte in einer Datei.
         if let inhalt = dateien["schlagworte.yaml"] {
             verbraucht.insert("schlagworte.yaml")
@@ -360,6 +386,11 @@ final class TestDomaene: OrdnerAbgleichDomaene {
             neu.notizen.removeValue(forKey: kennung)
             neu.schlagworte.removeValue(forKey: kennung)
             bericht.geloescht.insert(zeile.app.kennung)
+            if loeschenEntferntVerweise {
+                for (andere, notiz) in neu.notizen where notiz.siehe.contains(kennung) {
+                    neu.notizen[andere]?.siehe.removeAll { $0 == kennung }
+                }
+            }
         }
         // Alles oder nichts: erst am Ende übernehmen.
         zustand = neu

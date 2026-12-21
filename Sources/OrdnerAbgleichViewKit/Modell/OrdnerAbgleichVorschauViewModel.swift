@@ -54,6 +54,8 @@ final class OrdnerAbgleichVorschauViewModel {
     var detailKennung: OrdnerKennung?
     /// Die lange Liste „Wird hinausgeschrieben“ ist aufgeklappt.
     var hinausListeOffen = false
+    /// Die Untergruppe „Als Folge abgelehnt“ ist aufgeklappt (Standard: eingeklappt).
+    var folgeListeOffen = false
 
     /// Anwenden oder Neuberechnen läuft — die Vorschau ist gesperrt.
     private(set) var laeuft = false
@@ -68,6 +70,9 @@ final class OrdnerAbgleichVorschauViewModel {
     private(set) var gruppen: [OrdnerVorschauGruppe] = []
     private var zeilenJeGruppe: [OrdnerVorschauGruppe: [OrdnerPlanZeile]] = [:]
     private var gruppeJeKennung: [OrdnerKennung: OrdnerVorschauGruppe] = [:]
+    /// Abgelehnte Zeilen mit eigenem Grund bzw. nur als Folge anderer Ablehnungen (R14).
+    private(set) var ursaechlicheAblehnungen: [OrdnerPlanZeile] = []
+    private(set) var folgeAblehnungen: [OrdnerPlanZeile] = []
     private var index: [OrdnerKennung: Int] = [:]
     private var moeglichJeKennung: [OrdnerKennung: [OrdnerEntscheidung]] = [:]
     private var sammelJeGruppe: [OrdnerVorschauGruppe: [OrdnerEntscheidung]] = [:]
@@ -112,6 +117,11 @@ final class OrdnerAbgleichVorschauViewModel {
                 sammel[gruppe, default: []].formUnion(angeboten)
             }
         }
+        // Abgelehnt: ursächliche zuerst, Folge-Ablehnungen dahinter (eigene Untergruppe).
+        let abgelehnt = jeGruppe[.abgelehnt] ?? []
+        ursaechlicheAblehnungen = abgelehnt.filter { !$0.istFolgeAblehnung }
+        folgeAblehnungen = abgelehnt.filter(\.istFolgeAblehnung)
+        if !abgelehnt.isEmpty { jeGruppe[.abgelehnt] = ursaechlicheAblehnungen + folgeAblehnungen }
         zeilenJeGruppe = jeGruppe
         gruppeJeKennung = gruppeJe
         index = idx
@@ -168,6 +178,9 @@ final class OrdnerAbgleichVorschauViewModel {
         let n = anzahl(gruppe)
         if gruppe.istHerein { return "\(anzahlAusgewaehlt(in: gruppe)) von \(n)" }
         if !sammelEntscheidungen(gruppe).isEmpty { return "\(anzahlEntschieden(in: gruppe)) von \(n) entschieden" }
+        if gruppe == .abgelehnt, !folgeAblehnungen.isEmpty {
+            return "\(ursaechlicheAblehnungen.count) + \(folgeAblehnungen.count) als Folge"
+        }
         return "\(n)"
     }
 
@@ -201,10 +214,25 @@ final class OrdnerAbgleichVorschauViewModel {
         if !plan.nichtZugeordnet.isEmpty {
             let beispiele = plan.nichtZugeordnet.prefix(5).joined(separator: ", ")
             let rest = plan.nichtZugeordnet.count > 5 ? " …" : ""
-            liste.append("\(plan.nichtZugeordnet.count) Datei(en) im Ordner gehören zu keinem Objekt und bleiben liegen: \(beispiele)\(rest)")
+            liste.append("\(Self.nichtZugeordnetSatz(plan.nichtZugeordnet.count)): \(beispiele)\(rest)")
         }
         return liste
     }
+
+    /// „1 Datei im Ordner gehört zu keinem Objekt und bleibt liegen“ bzw. Mehrzahl.
+    static func nichtZugeordnetSatz(_ n: Int) -> String {
+        n == 1
+            ? "1 Datei im Ordner gehört zu keinem Objekt und bleibt liegen"
+            : "\(n) Dateien im Ordner gehören zu keinem Objekt und bleiben liegen"
+    }
+
+    /// Titel der Untergruppe „Als Folge abgelehnt“.
+    var folgeTitel: String {
+        "Als Folge abgelehnt (\(folgeAblehnungen.count))"
+    }
+
+    /// Erklärung der Untergruppe „Als Folge abgelehnt“.
+    static let folgeErklaerung = "Diese Objekte sind für sich in Ordnung, hängen aber an einem oben abgelehnten Objekt. Wird die Ursache behoben, kommen sie beim nächsten Abgleich mit."
 
     // MARK: - Zeilen
 
@@ -237,6 +265,12 @@ final class OrdnerAbgleichVorschauViewModel {
         var hinweise: [String] = []
         if let gruppe = gruppeJeKennung[zeile.kennung] {
             hinweise.append(gruppe.hinweis(papierkorb: papierkorb))
+        }
+        if zeile.istFolgeAblehnung {
+            let ursachen = zeile.folgeVon.map { kennung in
+                self.zeile(kennung).map { "\(darstellung($0).bezeichnung) „\($0.titel)“" } ?? kennung.text
+            }
+            hinweise.append("Nur als Folge abgelehnt — hängt an \(OrdnerVorschauText.aufzaehlung(ursachen)). Wird die Ursache behoben, kommt die Zeile beim nächsten Abgleich mit.")
         }
         if zeile.ohneKennung {
             hinweise.append("Die Datei hat keine Kennung. Die App vergibt sie beim Einlesen und schreibt sie zurück.")
@@ -380,7 +414,9 @@ final class OrdnerAbgleichVorschauViewModel {
             }
             let offen = zeile.inhalte.filter { entscheidungen[$0] != .inAppLoeschen }
             if !offen.isEmpty {
-                hinweise.append("Enthält \(OrdnerVorschauText.anzahl(offen.count, ("Objekt", "Objekte"))), die nicht zum Löschen entschieden sind.")
+                hinweise.append(offen.count == 1
+                    ? "Enthält 1 Objekt, das nicht zum Löschen entschieden ist."
+                    : "Enthält \(offen.count) Objekte, die nicht zum Löschen entschieden sind.")
             }
         case .inAppGeloescht(let ordnerGeaendert):
             if ordnerGeaendert {
@@ -438,7 +474,8 @@ final class OrdnerAbgleichVorschauViewModel {
             zeilen.append("\(OrdnerVorschauText.anzahl(ersetzt, ("Fassung in der App wird", "Fassungen in der App werden"))) durch die des Ordners ersetzt.")
         }
         if !loeschen.isEmpty, plan.loeschWarnung != nil {
-            zeilen.append("Achtung: Im Ordner fehlen \(anzahl(.aussenGeloescht)) Objekte (Massenlösch-Warnung). Mit „Anwenden“ bestätigst du ausdrücklich, dass \(loeschen.count) davon in der App gelöscht werden.")
+            let fehlen = anzahl(.aussenGeloescht)
+            zeilen.append("Achtung: Im Ordner \(fehlen == 1 ? "fehlt" : "fehlen") \(OrdnerVorschauText.anzahl(fehlen, ("Objekt", "Objekte"))) (Massenlösch-Warnung). Mit „Anwenden“ bestätigst du ausdrücklich, dass \(loeschen.count) davon in der App gelöscht \(loeschen.count == 1 ? "wird" : "werden").")
         }
         return zeilen
     }

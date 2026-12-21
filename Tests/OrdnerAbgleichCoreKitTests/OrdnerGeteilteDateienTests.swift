@@ -167,7 +167,9 @@ struct OrdnerGeteilteDateienTests {
 
         let plan = try await u.plane()
         #expect(u.abweichungen(plan) == [K.notiz1: "herein.geaendert", K.notiz2: "herein.geaendert"])
-        #expect(plan.nichtZugeordnet == [Self.bild], "die alte Datei nennt keine Notiz mehr")
+        // Die alte Datei nennt im Ordner keine Notiz mehr, in der App aber noch beide; sie
+        // „bleibt“ also nicht liegen, sondern wandert nach dem Einlesen in den Papierkorb (K10).
+        #expect(plan.nichtZugeordnet.isEmpty, "\(plan.nichtZugeordnet)")
         try await u.wendeAn(plan)
         #expect(u.domaene.zustand.notizen[K.notiz1]?.bilder == [Self.y])
         #expect(u.domaene.zustand.notizen[K.notiz2]?.bilder == [Self.y])

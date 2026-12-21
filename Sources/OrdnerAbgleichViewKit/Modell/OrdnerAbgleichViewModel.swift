@@ -36,8 +36,11 @@ public final class OrdnerAbgleichViewModel {
     private(set) var fortschritt: OrdnerFortschritt?
     /// Die geöffnete Vorschau; `nil`, wenn keine offen ist.
     private(set) var vorschau: OrdnerAbgleichVorschauViewModel?
-    /// Meldung nach „Abgleichen…“, wenn es nichts abzugleichen gibt.
+    /// Meldung nach „Abgleichen…“, wenn es nichts abzugleichen gibt. Sie gilt nur für den
+    /// Moment der Prüfung: `erscheint()` und jeder Lauf verwerfen sie.
     private(set) var abgleichMeldung: String?
+    /// Wann `abgleichMeldung` geprüft wurde.
+    private(set) var abgleichMeldungZeitpunkt: Date?
     /// Ergebnis des letzten angewendeten Abgleichs in diesem App-Lauf.
     private(set) var letztesAnwendeErgebnis: OrdnerAnwendeErgebnis?
     /// Ergebnis des letzten Laufs „In Ordner schreiben“ in diesem App-Lauf.
@@ -236,6 +239,18 @@ public final class OrdnerAbgleichViewModel {
         }
     }
 
+    /// Die Einstiegsansicht erscheint (auch nach der Rückkehr aus einer anderen Seite):
+    /// Ordner und Stand neu lesen. Die Meldung „stimmen überein“ eines früheren Abgleichs
+    /// ist dann womöglich überholt und entfällt; „Abgleichen…“ prüft neu.
+    func erscheint() {
+        guard !laeuft else { return }
+        aktualisiere()
+        if vorschau == nil {
+            abgleichMeldung = nil
+            abgleichMeldungZeitpunkt = nil
+        }
+    }
+
     /// Ergebnis des Ordnerdialogs: Ordner merken. Das Ergebnis eines früheren Laufs
     /// gehörte zum alten Ordner und wird verworfen.
     func ordnerGewaehlt(_ ergebnis: Result<URL, any Error>) {
@@ -288,6 +303,7 @@ public final class OrdnerAbgleichViewModel {
         letzterLaufZeitpunkt = nil
         letzteDauer = nil
         abgleichMeldung = nil
+        abgleichMeldungZeitpunkt = nil
     }
 
     // MARK: - Abgleichen
@@ -302,7 +318,9 @@ public final class OrdnerAbgleichViewModel {
         do {
             let plan = try await anbindung.plane(fortschritt: melder)
             if plan.alleUnveraendert {
+                aktualisiere()
                 abgleichMeldung = Self.leererPlanMeldung(plan)
+                abgleichMeldungZeitpunkt = jetzt()
                 return
             }
             vorschau = OrdnerAbgleichVorschauViewModel(plan: plan, anbindung: anbindung) { [weak self] ergebnis, dauer in
@@ -332,7 +350,7 @@ public final class OrdnerAbgleichViewModel {
     static func leererPlanMeldung(_ plan: OrdnerAbgleichPlan) -> String {
         var text = "Ordner und Bestand stimmen überein — es gibt nichts abzugleichen (\(OrdnerVorschauText.anzahl(plan.anzahlBestandsobjekte, ("Objekt", "Objekte"))))."
         if !plan.nichtZugeordnet.isEmpty {
-            text += " \(plan.nichtZugeordnet.count) Datei(en) im Ordner gehören zu keinem Objekt und bleiben liegen."
+            text += " \(OrdnerAbgleichVorschauViewModel.nichtZugeordnetSatz(plan.nichtZugeordnet.count))."
         }
         for hinweis in plan.hinweise { text += " " + hinweis }
         return text
@@ -368,6 +386,7 @@ public final class OrdnerAbgleichViewModel {
         fortschritt = nil
         fehlermeldung = nil
         abgleichMeldung = nil
+        abgleichMeldungZeitpunkt = nil
     }
 
     private func beendeLauf() {

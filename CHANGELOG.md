@@ -71,6 +71,51 @@ Rein additiv; bestehende Signaturen unverändert, ohne eigene Implementierung ä
   laut Stand geschrieben hat, in den Papierkorb — nur mit dem Hash aus dem Stand, sonst bleibt
   sie als „nicht zugeordnet“ liegen.
 
+### K10 — Befunde der ersten Simulatorprüfung beim Abnehmer (2026-12-22)
+
+Rein additiv; bestehende Signaturen unverändert.
+
+**Neu — `OrdnerAbgleichCoreKit`**
+
+- **`OrdnerAbgelehnt.folgeVon: [OrdnerKennung]`** (neuer letzter Parameter `folgeVon:` im
+  Initialisierer, Standard `[]`): Der Leser meldet, dass eine Datei nur wegen anderer
+  abgelehnter Einträge abgelehnt ist.
+- **`OrdnerPlanZeile.folgeVon: [OrdnerKennung]`** (neuer letzter Parameter, Standard `[]`) und
+  **`OrdnerPlanZeile.istFolgeAblehnung: Bool`**.
+- **`OrdnerYAML.serialisiere(_ knoten: Node) throws -> String`** — für Apps mit eigenem
+  Knotenbaum; Emoji als Zeichen, mehrdeutige Texte gequotet (Referenz R15).
+- **`OrdnerYAML.brauchtAnfuehrungszeichen(_ text: String) -> Bool`**.
+- **`OrdnerFeldAnzeige`** (`.wert(String)`, `.text(String)`, `.ausblenden`) und
+  **`OrdnerStandardDifferenz.differenz(alt:neu:altKanon:neuKanon:titel:anzeige:)`**: lesbare
+  Darstellung je Feld durch die App, Langtexte als Textvergleich.
+
+**Behoben — `OrdnerAbgleichCoreKit`**
+
+- Ordner und App liefen dauerhaft auseinander: Eine seit dem Stand **unveränderte**, vom Leser
+  abgelehnte Ordnerfassung (z. B. Verweis auf ein außen gelöschtes Ziel, das die App im selben
+  Lauf löschte) blieb für immer „abgelehnt“ und wurde auch von „In Ordner schreiben“ nicht neu
+  geschrieben. Jetzt gilt sie als „Ordner = Stand“; die App-Fassung wird hinausgeschrieben
+  (Referenz R14). Eine außen geänderte abgelehnte Fassung bleibt geschützt.
+- Ablehnungen kaskadierten: Folge-Ablehnungen gibt es nur noch an abgelehnten **neuen**
+  Objekten, sie sind als solche markiert; alle eigenständigen Gründe werden gesammelt.
+- Verweis auf eine unbekannte Kennung: eigene Meldung „verweist auf …, das es weder im Ordner
+  noch in der App gibt.“
+- „Gehört zu keinem Objekt und bleibt liegen“ nannte Dateien, die ein abgelehntes Objekt oder
+  ein Objekt der App noch nennt (z. B. ein geteiltes Bild) — jetzt mit Referenzzählung.
+- Standard-Differenz: Textfelder mit Zeilenumbruch erscheinen als Textvergleich statt als Feld.
+- YAML: Emoji außerhalb der BMP wurden als `"\U0001F465"` geschrieben; `00:00`, `y`, `n` und
+  andere mehrdeutige Texte standen ohne Anführungszeichen (R15).
+- Einzahl/Mehrzahl in allen Zähltexten der Engine.
+
+**Geändert — `OrdnerAbgleichViewKit`**
+
+- „Abgelehnt“: ursächliche Zeilen zuerst, Folge-Ablehnungen als eingeklappte Untergruppe
+  „Als Folge abgelehnt (n)“ (`ordnerAbgleich.vorschau.gruppe.abgelehnt.folgen`), Zähler
+  „u + n als Folge“, im Detail „Nur als Folge abgelehnt — hängt an …“.
+- Einstieg: Beim Erscheinen werden Ordner und Stand neu gelesen und eine überholte Meldung
+  „stimmen überein“ verworfen; sie trägt „Geprüft um …“.
+- Einzahl/Mehrzahl („Enthält 1 Objekt, das …“, „1 Datei … bleibt liegen“, Massenlösch-Warnung).
+
 ### Tests
 
 - Neue Suite „Geteilte Dateien und Manifest-Zusatz“; die Testdomäne kennt inhaltsadressierte,

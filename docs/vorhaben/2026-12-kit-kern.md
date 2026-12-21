@@ -2,7 +2,7 @@
 titel: OrdnerAbgleichKit – Kern und Vorschau-UI
 typ: vorhaben
 status: in-arbeit
-stand: 2026-12-21
+stand: 2026-12-22
 bezug:
   - ../MaterialOrganizer/Shared/Features/Vorbereitung/OrdnerAbgleich/
   - ../MaterialOrganizer/docs/referenz/ordnerformat.md
@@ -93,6 +93,11 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   `pruefeVorab` (Standard: nichts abzulehnen), Engine macht `herein` daraus „abgelehnt“ mit
   Grund und sperrt bei Konflikt und Löschung die bestandsändernde Entscheidung, `wendeAn` prüft
   erneut („Plan veraltet“); ViewKit zeigt den Grund; Referenz R13
+- [~] K10 · Befunde der ersten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22):
+  unveränderte abgelehnte Ordnerfassungen blockieren nicht (R14), Folge-Ablehnungen nur an
+  neuen Objekten und als eigene Untergruppe, alle Gründe gesammelt, Meldung für unbekannte
+  Kennung, Referenzzählung für „bleibt liegen“, Einzahl/Mehrzahl, YAML (Emoji, mehrdeutige
+  Texte; R15), Einstieg ohne überholte Meldung, lesbare Differenz je Feld
 
 ## 5 Abnahme
 
@@ -241,5 +246,43 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
     Teil der Rechnung, die `wendeAn` neu macht; ein anderes Urteil ändert Zeilen oder
     `sperrGrund` und damit den Vergleich.
 - **Offen:** Sichtprüfung der Sperr-Anzeige im Daily-Tracker (A5).
+
+### 2026-12-22 · K10 gebaut (Befunde der ersten Simulatorprüfung)
+
+- **Absicht:** Die erste Sichtprüfung im Daily-Tracker (dessen Vorhaben
+  `2026-12-ordner-abgleich`, Log 2026-12-22) fand: Ordner und App liefen nach „In der App
+  löschen“ dauerhaft auseinander (verweisender Tageseintrag blieb „abgelehnt“, auch „In Ordner
+  schreiben“ half nicht); 57 kaskadierende Ablehnungen mit irreführender Meldung; ein Hinweis
+  nannte ein geteiltes Bild „verwaist“; „Konflikt“ ohne echten Konflikt; Emoji escaped und
+  `00:00` ungequotet in YAML; überholter Status im Einstieg; falsche Einzahl.
+- **Prüfung:** `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` →
+  CoreKit 75 Tests in 12 Suiten grün, ViewKit 27 Tests in 3 Suiten grün (neu: „Befunde K10:
+  unverändert, Folge-Ablehnungen, Stand“, „YAML-Hülle K10“, „Standard-Differenz K10“, „Befunde
+  K10 in der Vorschau“; Item-1-Tests je Ordner und Speicher-Ablage mit strengem Leser der
+  Testdomäne); iOS-Simulator-Build grün. Zwei bestehende Erwartungen angepasst: neue Meldung
+  für unbekannte Ziele; das alte geteilte Bild nach außen ersetztem Bild gilt nicht mehr als
+  „bleibt liegen“ (es wandert in den Papierkorb).
+- **Ergebnis:**
+  - *Ursache „auseinandergelaufen“:* Der Leser der App lehnte einen unveränderten Tageseintrag
+    ab, weil sein Verweisziel im Ordner fehlte; abgelehnte Bereiche sind geschützt, der Stand
+    wurde nie fortgeschrieben (daraus auch der Schein-Konflikt). Neu R14: Eine abgelehnte
+    Fassung, deren Dateien exakt den Stand-Hashes gleichen, zählt als „Ordner = Stand“ (in
+    `OrdnerUnveraendertPruefung.trenne`, nach der Verweisprüfung, ebenso nach der
+    Vorprüfung); Hinausplaner nimmt den Stand-Eintrag als alte Fassung.
+  - *Folge-Ablehnungen:* `OrdnerAbgelehnt.folgeVon`, `OrdnerPlanZeile.folgeVon` /
+    `istFolgeAblehnung`; Gründe gesammelt; ViewKit-Untergruppe.
+  - *YAML:* `OrdnerYAML.serialisiere(_:)` mit Platzhaltern aus dem privaten Bereich für
+    Zeichen außerhalb der BMP (libyaml hält sie für nicht druckbar) und Quoting nach
+    `brauchtAnfuehrungszeichen(_:)`.
+  - *Differenz:* `OrdnerFeldAnzeige` und `differenz(…anzeige:)`; Langtexte als Textvergleich.
+- **Änderung — Entscheidungen beim Bauen:**
+  - *Unverändert heißt Hash-gleich in beide Richtungen*, nicht „Signatur gleich“: Der Leser
+    hat ja kein Objekt geliefert. Teilen sich Kennungen einen Bereich, nur wenn alle frei sind
+    (Fixpunkt) — eine geänderte Nachbarfassung hält den Bereich geschützt.
+  - *Folge nur ohne eigenen Grund:* Hat ein Objekt einen eigenen Grund, ist es ursächlich.
+  - *Kein eigener DEBUG-Weg:* Das Paket hat keine Sichtprüfung; die Lagen stellt die
+    Testdomäne her (`strengeVerweise`, `loeschenEntferntVerweise`).
+- **Offen:** Im Daily-Tracker nachzuziehen (eigener YAML-Schreiber, eigener Leser,
+  Differenz je Feld) und dort im Simulator zu prüfen (A5).
 
 ## 7 Abschluss

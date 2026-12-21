@@ -44,8 +44,17 @@ public nonisolated enum OrdnerAbgleichFehler: LocalizedError, Equatable, Sendabl
         case .einlesenFehlgeschlagen(let detail):
             "Das Einlesen ist gescheitert; der Bestand ist unverändert. \(detail)"
         case .loeschungNichtBestaetigt(let anzahl):
-            "Im Ordner fehlt ein großer Teil der Objekte. \(anzahl) Löschung(en) in der App wurden nicht ausdrücklich bestätigt — es wurde nichts angewendet."
+            "Im Ordner fehlt ein großer Teil der Objekte. \(OrdnerZahlwort.anzahl(anzahl, "Löschung", "Löschungen")) in der App \(anzahl == 1 ? "wurde" : "wurden") nicht ausdrücklich bestätigt — es wurde nichts angewendet."
         }
+    }
+}
+
+// MARK: - Zahlwort
+
+/// Anzahl mit Einzahl oder Mehrzahl („1 Datei“, „3 Dateien“) für Meldungen.
+nonisolated enum OrdnerZahlwort {
+    static func anzahl(_ n: Int, _ einzahl: String, _ mehrzahl: String) -> String {
+        "\(n) \(n == 1 ? einzahl : mehrzahl)"
     }
 }
 

@@ -131,9 +131,38 @@ struct OrdnerVorschauGruppenAbschnitt: View {
 
     // MARK: - Zeilen
 
+    @ViewBuilder
     private var zeilen: some View {
-        ForEach(viewModel.zeilen(in: gruppe)) { zeile in
+        if gruppe == .abgelehnt {
+            abgelehntZeilen
+        } else {
+            ForEach(viewModel.zeilen(in: gruppe)) { zeile in
+                OrdnerVorschauZeile(viewModel: viewModel, zeile: zeile)
+            }
+        }
+    }
+
+    /// Ursächliche Ablehnungen zuerst; Folge-Ablehnungen als eingeklappte Untergruppe
+    /// mit Zähler (R14).
+    @ViewBuilder
+    private var abgelehntZeilen: some View {
+        ForEach(viewModel.ursaechlicheAblehnungen) { zeile in
             OrdnerVorschauZeile(viewModel: viewModel, zeile: zeile)
+        }
+        if !viewModel.folgeAblehnungen.isEmpty {
+            DisclosureGroup(isExpanded: $viewModel.folgeListeOffen) {
+                Text(OrdnerAbgleichVorschauViewModel.folgeErklaerung)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(viewModel.folgeAblehnungen) { zeile in
+                    OrdnerVorschauZeile(viewModel: viewModel, zeile: zeile)
+                }
+            } label: {
+                Label(viewModel.folgeTitel, systemImage: "arrow.turn.down.right")
+                    .font(.subheadline)
+            }
+            .accessibilityIdentifier("\(id).folgen")
         }
     }
 

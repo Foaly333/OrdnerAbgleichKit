@@ -27,13 +27,13 @@ final class TestUmgebung {
     private let speicher: OrdnerSpeicherAblage?
 
     init(_ art: AblageArt, _ zustand: TestZustand = K.beispiel,
-         konfiguration: OrdnerAbgleichKonfiguration = .init(grosseDateiAb: 64)) throws {
+         konfiguration: OrdnerAbgleichKonfiguration = .init(grosseDateiAb: 64), strengeVerweise: Bool = false) throws {
         self.art = art
         wurzel = FileManager.default.temporaryDirectory
             .appending(path: "OrdnerAbgleichKitTest-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: wurzel.appending(path: "ordner"), withIntermediateDirectories: true)
         speicher = art == .speicher ? OrdnerSpeicherAblage(name: "test") : nil
-        domaene = TestDomaene(zustand, konfiguration: konfiguration)
+        domaene = TestDomaene(zustand, konfiguration: konfiguration, strengeVerweise: strengeVerweise)
         standStore = OrdnerAbgleichStandStore(verzeichnis: wurzel.appending(path: "stand"))
         // Jeder Lauf eine Sekunde später: eigene Papierkorb-Unterordner.
         let zeit = Zeitgeber()
