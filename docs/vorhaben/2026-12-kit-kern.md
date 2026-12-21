@@ -82,7 +82,7 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   Massenlösch-Schutz
 - [~] K4 · Hinausplaner und Schreiber mit Papierkorb und Hash-Schutz
 - [~] K5 · Andockstelle und Engine (`plane`, `wendeAn`, `schreibe`), Testdomäne mit Rundlauf-Tests
-- [ ] K6 · `OrdnerAbgleichViewKit`: Einstieg (Ordner wählen, „In Ordner schreiben“,
+- [~] K6 · `OrdnerAbgleichViewKit`: Einstieg (Ordner wählen, „In Ordner schreiben“,
   „Abgleichen…“), Vorschau mit Gruppen, Abwahl je Zeile, Entscheidung je Konflikt- und
   Löschzeile, Detail mit Textvergleich, Ergebnisansicht
 - [~] K7 · `docs/referenz/ordner-abgleich.md`: Regeln des Kits und Anleitung „So dockt eine App an“
@@ -136,5 +136,38 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
     `innereKennungen`), nicht mehr im Leser der App.
 - **Offen:** K6 (ViewKit); persistenter Hash-Cache für große Ordnerdateien; Yams löst auf
   6.4.1 auf (Regel „ab 6.2.2“).
+
+### 2026-12-21 · K6 gebaut (Vorschau-UI)
+
+- **Absicht:** `OrdnerAbgleichViewKit` nach der Vorlage des MaterialOrganizers (nur gelesen),
+  generisch über `OrdnerAbgleichDomaene`: Einstiegsansicht zum Einbetten mit einer Zeile,
+  Vorschau, Detail, Ergebnis; ViewModel-Tests.
+- **Prüfung:** `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` →
+  69 Tests in 9 Suiten grün (CoreKit 46 Tests in 7 Suiten unverändert, ViewKit 23 Tests in 2
+  Suiten); iOS-Simulator-Build grün, ohne Warnungen. Sichtprüfung im Paket nicht möglich (A5,
+  über das Daily-Tracker-Vorhaben).
+- **Ergebnis:** 11 Quelldateien unter `Sources/OrdnerAbgleichViewKit/` (`Modell/`,
+  `Ansichten/`). Öffentlich nur `OrdnerAbgleichAnsicht` und `OrdnerAbgleichViewModel`;
+  Einbettung und Identifier-Liste in `docs/referenz/ordner-abgleich.md` §4. CoreKit-API
+  unverändert. CHANGELOG 0.2.0.
+- **Änderung — Entscheidungen beim Bauen:**
+  - *ViewModels ohne Typparameter:* Die Engine steckt hinter einem internen Protokoll
+    (`OrdnerAbgleichDienst`), die Herkunft der Ablage hinter `OrdnerQuelle` (gemerkter Ordner,
+    fester Ordner, beliebige Ablage). Der feste Ordner ist der DEBUG-Weg für den Simulator,
+    die Ablage der Weg für Tests und SwiftUI-Vorschauen.
+  - *„herein“ in drei Gruppen* (neu, geändert, verschoben), je mit „Alle“/„Keine“; Gruppen
+    mit Entscheidungen zuerst, „Wird hinausgeschrieben“ und „Nicht übernommen“ am Ende.
+  - *Große Pläne:* Gruppen, Index je Kennung, angebotene Entscheidungen und Zähler je Gruppe
+    werden einmal je Plan gerechnet und bei Auswahl/Entscheidung fortgeschrieben; Gruppen über
+    500 Zeilen beginnen eingeklappt. Test mit 20.000 Zeilen.
+  - *Ohne Entscheidung sichtbar:* An jeder offenen Konflikt- und Löschzeile steht „Ohne
+    Entscheidung: bleibt unangetastet“; die Zusammenfassung zählt die offenen Zeilen.
+  - Entfallen gegenüber der Vorlage: Ort der Vorschau (Dashboard), Sync-Hinweis, HTML-Altbestand,
+    Hinweis auf den Komplettexport (MaterialOrganizer-spezifisch).
+  - *Testdomäne geteilt:* `TestDomaene.swift` sowie Beispielbestand `K` und `Zeitgeber` liegen im
+    Hilfstarget `OrdnerAbgleichTestHilfen` (`Tests/OrdnerAbgleichTestHilfen/`, kein Produkt);
+    beide Testtargets importieren es `@testable`. `TestUmgebung` bleibt im CoreKit-Testtarget.
+- **Offen:** A5 (Sichtprüfung im Daily-Tracker). `CLAUDE.md` des Pakets nennt die Testdomäne
+  noch „im Testtarget“ — nachziehen. Kein Git-Tag für 0.1.0/0.2.0.
 
 ## 7 Abschluss

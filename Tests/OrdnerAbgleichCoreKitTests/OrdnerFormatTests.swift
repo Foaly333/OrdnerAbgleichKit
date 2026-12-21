@@ -8,6 +8,7 @@
 import Foundation
 import Testing
 @testable import OrdnerAbgleichCoreKit
+@testable import OrdnerAbgleichTestHilfen
 
 @Suite("Namen")
 struct OrdnerNamenTests {

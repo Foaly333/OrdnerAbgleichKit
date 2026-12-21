@@ -22,7 +22,7 @@ den folgenden Abweichungen und Zusätzen.
   Entscheidung unangetastet, im Ordner nie endgültig löschen, Hash vor Überschreiben und
   Entfernen, Massenlösch-Schutz, Neubeginn, „Plan veraltet“. Die Regeln stehen in
   `docs/referenz/ordner-abgleich.md` und werden von dort verlinkt, nicht kopiert.
-- **Tests brauchen keine App:** Die Testdomäne im Testtarget (Mappen, Notizen, Schlagworte)
+- **Tests brauchen keine App:** Die Testdomäne im Hilfstarget `OrdnerAbgleichTestHilfen` (Mappen, Notizen, Schlagworte)
   prüft jeden Rundlauf gegen einen temporären Ordner **und** die Speicher-Ablage.
 
 ## Bauen und Prüfen

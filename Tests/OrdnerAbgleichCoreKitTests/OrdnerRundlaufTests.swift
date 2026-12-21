@@ -9,6 +9,7 @@
 import Foundation
 import Testing
 import OrdnerAbgleichCoreKit
+@testable import OrdnerAbgleichTestHilfen
 
 @Suite("Rundlauf mit der Testdomäne")
 @MainActor

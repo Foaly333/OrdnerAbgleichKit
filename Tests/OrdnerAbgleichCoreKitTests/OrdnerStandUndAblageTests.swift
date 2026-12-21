@@ -9,6 +9,7 @@
 import Foundation
 import Testing
 @testable import OrdnerAbgleichCoreKit
+@testable import OrdnerAbgleichTestHilfen
 
 @Suite("Stand")
 struct OrdnerStandTests {

@@ -54,10 +54,24 @@ let package = Package(
             path: "Sources/OrdnerAbgleichViewKit",
             swiftSettings: appIsolationSettings
         ),
+        // Testdomäne (Mappen, Notizen, Schlagworte) für die Tests beider Produkte;
+        // kein Produkt, eine App sieht sie nie.
+        .target(
+            name: "OrdnerAbgleichTestHilfen",
+            dependencies: ["OrdnerAbgleichCoreKit"],
+            path: "Tests/OrdnerAbgleichTestHilfen",
+            swiftSettings: appIsolationSettings
+        ),
         .testTarget(
             name: "OrdnerAbgleichCoreKitTests",
-            dependencies: ["OrdnerAbgleichCoreKit", .product(name: "Yams", package: "Yams")],
+            dependencies: ["OrdnerAbgleichCoreKit", "OrdnerAbgleichTestHilfen", .product(name: "Yams", package: "Yams")],
             path: "Tests/OrdnerAbgleichCoreKitTests",
+            swiftSettings: appIsolationSettings
+        ),
+        .testTarget(
+            name: "OrdnerAbgleichViewKitTests",
+            dependencies: ["OrdnerAbgleichViewKit", "OrdnerAbgleichCoreKit", "OrdnerAbgleichTestHilfen"],
+            path: "Tests/OrdnerAbgleichViewKitTests",
             swiftSettings: appIsolationSettings
         ),
     ]

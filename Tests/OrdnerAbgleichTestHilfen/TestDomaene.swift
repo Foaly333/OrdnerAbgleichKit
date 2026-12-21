@@ -1,6 +1,6 @@
 //
 //  TestDomaene.swift
-//  OrdnerAbgleichCoreKitTests
+//  OrdnerAbgleichTestHilfen
 //
 //  Eine kleine Fachdomäne, an der das Kit geprüft wird — zugleich das Beispiel für
 //  `docs/referenz/ordner-abgleich.md` („So dockt eine App an“).

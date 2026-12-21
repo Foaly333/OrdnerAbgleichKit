@@ -96,8 +96,9 @@ Dateien werden nie geladen.
 ### 3.1 Paket einbinden
 
 Remote-Paket `OrdnerAbgleichKit` (privates Repo, Regel „Up to Next Minor“ ab `0.1.0`);
-`OrdnerAbgleichCoreKit` ans App-Target. Kein Code der App außerhalb der Andockstelle und des
-ViewModels kennt das Kit.
+`OrdnerAbgleichCoreKit` ans App-Target, für die fertige Oberfläche zusätzlich
+`OrdnerAbgleichViewKit` (§4). Kein Code der App außerhalb der Andockstelle und der Einstiegsansicht
+kennt das Kit.
 
 ### 3.2 Dateiformat festlegen
 
@@ -145,7 +146,7 @@ abseits des MainActors und darf keinen veränderlichen Zustand der Klasse lesen 
 
 ### 3.4 Beispiel (aus der Testdomäne)
 
-Vollständig in `Tests/OrdnerAbgleichCoreKitTests/Testdomaene/TestDomaene.swift`: Mappen,
+Vollständig in `Tests/OrdnerAbgleichTestHilfen/TestDomaene.swift`: Mappen,
 Notizen mit Anhängen, Schlagworte in einer gemeinsamen Datei. Gekürzt:
 
 ```swift
@@ -268,7 +269,7 @@ Die App testet ihre Andockstelle gegen `OrdnerSpeicherAblage` (schnell, ohne Pla
 temporären Ordner, mit `OrdnerAbgleichStandStore(verzeichnis:)` in einem Temp-Verzeichnis.
 Mindestens: Abbild → Leser ergibt `alleUnveraendert`; außen geändert → herein → eingelesen →
 unverändert; fehlende Kennung wird vergeben und zurückgeschrieben; fehlerhafte Datei wird
-abgelehnt. Vorlage: `Tests/OrdnerAbgleichCoreKitTests/OrdnerRundlaufTests.swift`.
+abgelehnt. Vorlage: `Tests/OrdnerAbgleichCoreKitTests/OrdnerRundlaufTests.swift`; die Vorschau-UI prüft `Tests/OrdnerAbgleichViewKitTests/`.
 
 ### 3.7 Große Bestände
 
@@ -278,3 +279,123 @@ abgelehnt. Vorlage: `Tests/OrdnerAbgleichCoreKitTests/OrdnerRundlaufTests.swift`
 - Binärdaten im Abbild immer träge; den Hash möglichst gespeichert vorhalten statt bei jedem
   Abbild neu zu rechnen.
 - `grosseDateiAb` senken, wenn viele mittelgroße Dateien vorkommen.
+
+## 4 Vorschau-UI einbetten
+
+`OrdnerAbgleichViewKit` bringt die ganze Oberfläche mit: Ordner wählen, wechseln und vergessen,
+„Abgleichen…“ mit Vorschau, „In Ordner schreiben“, „Neu beginnen…“, Fortschritt, Fehler (die
+deutschen Meldungen des CoreKits) und das Ergebnis des letzten Laufs. Die App braucht nur ihre
+Andockstelle (§3.3). Öffentlich sind allein `OrdnerAbgleichAnsicht` und `OrdnerAbgleichViewModel`.
+
+### 4.1 Eine Zeile
+
+```swift
+import OrdnerAbgleichViewKit          // exportiert OrdnerAbgleichCoreKit mit
+
+NavigationLink("Ordner-Abgleich") {
+    OrdnerAbgleichAnsicht(domaene: meineDomaene)
+}
+```
+
+Die Ansicht ist eine `Form` für einen `NavigationStack`; die Vorschau erscheint als Sheet mit
+eigenem `NavigationStack`. Die Initialisierer:
+
+```swift
+// Ordner per Dateiauswahl, gemerkt als Bookmark (Standard: UserDefaults).
+OrdnerAbgleichAnsicht(domaene:, zugriff: OrdnerZugriff(), standStore: OrdnerAbgleichStandStore(), erklaerung: nil)
+// Fester Ordner ohne Dateiauswahl (Prüfung im Simulator, Vorschauen); fehlt er, wird er angelegt.
+OrdnerAbgleichAnsicht(domaene:, festerOrdner: URL, standStore: OrdnerAbgleichStandStore(), erklaerung: nil)
+// Ein ViewModel, das die App selbst hält (mehrere Stellen, ein Zustand).
+OrdnerAbgleichAnsicht(viewModel: OrdnerAbgleichViewModel, erklaerung: nil)
+```
+
+`erklaerung` ersetzt den Fußtext unter „Ordner“ (was die App in den Ordner schreibt).
+`OrdnerAbgleichViewModel` hat dieselben Initialisierer (ohne `erklaerung`), dazu
+`init(domaene:ablage:standStore:)` für eine `OrdnerSpeicherAblage` in SwiftUI-Vorschauen, sowie
+`statusZeile` (eine Zeile für eine Schnellaktion), `laeuft` und `aktualisiere()`.
+
+Die macOS-App braucht die Berechtigungen aus `OrdnerZugriff` (Bookmark mit Security Scope und
+„user-selected read-write“).
+
+### 4.2 Prüfung im Simulator ohne Dateiauswahl
+
+Der Dateidialog lässt sich im Simulator schlecht bedienen. Die App bietet dafür in DEBUG einen
+festen Ordner an, z. B. über ein Startargument:
+
+```swift
+#if DEBUG
+if ProcessInfo.processInfo.arguments.contains("-ordnerAbgleichFest") {
+    let ordner = URL.documentsDirectory.appending(path: "Abgleich", directoryHint: .isDirectory)
+    return OrdnerAbgleichAnsicht(domaene: domaene, festerOrdner: ordner)
+}
+#endif
+return OrdnerAbgleichAnsicht(domaene: domaene)
+```
+
+„Außen“ ändert der Prüfer dann im Container der App (`xcrun simctl get_app_container booted
+<bundle-id> data` → `Documents/Abgleich`).
+
+### 4.3 Was die Vorschau zeigt
+
+- **Gruppen** in dieser Reihenfolge, jede einklappbar, mit Anzahl: Neu im Ordner, Im Ordner
+  geändert, Im Ordner verschoben (je mit Haken, „Alle“/„Keine“), Konflikte, Außen gelöscht, In
+  der App gelöscht (je mit Entscheidungsmenü und „Alle entscheiden“), Abgelehnt (mit Grund),
+  Wird hinausgeschrieben (ab 50 Zeilen nur Zähler je Art, Liste aufklappbar), Nicht übernommen.
+  Gruppen mit mehr als 500 Zeilen beginnen eingeklappt; Zuordnung und Zähler rechnet das
+  ViewModel einmal je Plan, die Listen sind lazy.
+- **Zeile:** Symbol und Bezeichnung aus `darstellung(_:)`, Titel, Pfad in Kurzform, Status und
+  Kurzfassung der Differenz. Ohne Entscheidung steht an der Zeile „Ohne Entscheidung: bleibt
+  unangetastet“ (R2).
+- **Kopf:** Zähler je Gruppe, Stand, Neubeginn-Hinweis (R6), Massenlösch-Warnung (R6) in Rot.
+  Bei der Warnung ist „Alle: In der App löschen“ gesperrt, und jedes einzelne „In der App
+  löschen“ braucht eine zweite Bestätigung.
+- **Detail:** Entscheidung mit Erklärung, alle Pfade, Kennung, Hinweise, Grund einer Ablehnung,
+  Felder alt → neu, Listen, Texte zeilenweise verglichen (lange Vergleiche gekürzt, „Ganzen Text
+  anzeigen“).
+- **Fußleiste:** Zusammenfassung dessen, was passieren wird, und „Anwenden (n)“ bzw.
+  „Hinausschreiben“. Unwiderrufliches (Löschen, Papierkorb, Überschreiben, Ersetzen) wird vorher
+  in einer Bestätigung aufgezählt. Meldet die Engine „Plan veraltet“ (R5), steht die Meldung in
+  der Fußleiste und der Knopf heißt „Neu berechnen“; Auswahl und Entscheidungen bleiben, soweit
+  die Zeilen sie weiter anbieten.
+
+### 4.4 Bedienelemente für Prüfer (`accessibilityIdentifier`)
+
+| Identifier | Element |
+|---|---|
+| `ordnerAbgleich.pfad` | gewählter Ordner bzw. „Kein Ordner gewählt.“ |
+| `ordnerAbgleich.festerOrdner` | Hinweis „Fest vorgegebener Ordner“ |
+| `ordnerAbgleich.hinweisAppContainer` | Warnung: Ordner liegt im Container der App |
+| `ordnerAbgleich.nichtErreichbar` | gemerkter Ordner nicht erreichbar |
+| `ordnerAbgleich.waehlen` | „Ordner wählen…“ / „Anderen Ordner wählen…“ |
+| `ordnerAbgleich.vergessen`, `ordnerAbgleich.vergessen.bestaetigen` | „Ordner vergessen“ und Bestätigung |
+| `ordnerAbgleich.abgleichen` | „Abgleichen…“ |
+| `ordnerAbgleich.schreiben` | „In Ordner schreiben“ |
+| `ordnerAbgleich.fortschritt`, `ordnerAbgleich.fortschrittText` | Fortschritt (Kreisel, Text mit Balken) |
+| `ordnerAbgleich.nichtsAbzugleichen` | Meldung „nichts abzugleichen“ |
+| `ordnerAbgleich.stand` | gemerkter Stand |
+| `ordnerAbgleich.neuBeginnen`, `ordnerAbgleich.neuBeginnen.bestaetigen` | „Neu beginnen…“ und „Stand verwerfen“ |
+| `ordnerAbgleich.fehler` | Fehlermeldung |
+| `ordnerAbgleich.zeitpunkt` | Zeitpunkt des letzten Laufs |
+| `ordnerAbgleich.geschrieben`, `.unveraendert`, `.verschoben`, `.papierkorb`, `.nichtGeschrieben`, `.ueberzaehlig`, `.unangetastet` | Ergebnis „In Ordner schreiben“ (Präfix `ordnerAbgleich.`) |
+| `ordnerAbgleich.ergebnis.neu`, `.geaendert`, `.verschoben`, `.hinaus`, `.altVerschoben`, `.geloescht`, `.papierkorb`, `.konflikteEntschieden`, `.loeschungenEntschieden`, `.uebersprungen`, `.nichtGeschrieben`, `.offen` | Ergebnis eines Abgleichs (Präfix `ordnerAbgleich.ergebnis.`) |
+| `ordnerAbgleich.hinweis` | jede Hinweiszeile |
+| `ordnerAbgleich.vorschau.abbrechen`, `ordnerAbgleich.vorschau.verwerfen` | „Abbrechen“ und „Verwerfen“ der Rückfrage |
+| `ordnerAbgleich.vorschau.zaehler` | Zähler je Gruppe im Kopf |
+| `ordnerAbgleich.vorschau.stand`, `.neubeginn`, `.loeschWarnung`, `.fehler` | Kopf der Vorschau (Präfix `ordnerAbgleich.vorschau.`) |
+| `ordnerAbgleich.vorschau.gruppe.<gruppe>.kopf` | Gruppenkopf (Tippen klappt); `<gruppe>`: `hereinNeu`, `hereinGeaendert`, `hereinVerschoben`, `konflikte`, `aussenGeloescht`, `inAppGeloescht`, `abgelehnt`, `hinaus`, `nichtUebernommen` |
+| `ordnerAbgleich.vorschau.gruppe.<gruppe>.hinweis` | Erklärung unter dem Kopf |
+| `ordnerAbgleich.vorschau.gruppe.<gruppe>.alle`, `.keine` | Auswahl der ganzen Gruppe (nur „herein“) |
+| `ordnerAbgleich.vorschau.gruppe.<gruppe>.sammel` | Menü „Alle entscheiden“; Einträge `….sammel.<entscheidung>` und `….sammel.offen` |
+| `ordnerAbgleich.vorschau.gruppe.hinaus.liste` | aufklappbare Liste „Alle n Objekte zeigen“ |
+| `ordnerAbgleich.vorschau.zeile` | Zeile (öffnet das Detail; Label „<Art> „<Titel>“, <Status>…“) |
+| `ordnerAbgleich.vorschau.zeile.haken` | Haken einer „herein“-Zeile (Wert „ausgewählt“/„nicht ausgewählt“) |
+| `ordnerAbgleich.vorschau.zeile.entscheidung` | Entscheidungsmenü einer Zeile (Wert: gewählte Entscheidung oder „Offen lassen“) |
+| `ordnerAbgleich.vorschau.zeile.offen` | „Ohne Entscheidung: bleibt unangetastet“ |
+| `ordnerAbgleich.vorschau.entscheidung.<entscheidung>`, `….entscheidung.offen` | Einträge des Entscheidungsmenüs; `<entscheidung>`: `appBehalten`, `ordnerUebernehmen`, `inAppLoeschen`, `wiederHinausschreiben`, `imOrdnerEntfernen`, `wiederEinlesen` |
+| `ordnerAbgleich.vorschau.loeschBestaetigung.loeschen`, `….abbrechen` | zweite Bestätigung bei Massenlösch-Warnung |
+| `ordnerAbgleich.vorschau.zusammenfassung` | Fußleiste: was beim Anwenden geschieht |
+| `ordnerAbgleich.vorschau.fortschritt`, `ordnerAbgleich.vorschau.fehlerFuss` | Fußleiste: Fortschritt bzw. Fehler / „Plan veraltet“ |
+| `ordnerAbgleich.vorschau.anwenden` | „Anwenden (n)“ / „Hinausschreiben“ |
+| `ordnerAbgleich.vorschau.neuBerechnen` | „Neu berechnen“ nach „Plan veraltet“ |
+| `ordnerAbgleich.vorschau.bestaetigung.anwenden`, `….abbrechen` | Bestätigung vor Unwiderruflichem |
+| `ordnerAbgleich.vorschau.detail.kopf`, `.entscheidung`, `.grund`, `.feld`, `.liste`, `.text`, `.mehr` | Detail einer Zeile (Präfix `ordnerAbgleich.vorschau.detail.`) |

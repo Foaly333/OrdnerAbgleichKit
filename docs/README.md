@@ -11,10 +11,10 @@ stand: 2026-12-21
 
 | Dokument | Inhalt |
 |---|---|
-| [ordner-abgleich.md](referenz/ordner-abgleich.md) | Regeln des Kits (Einordnung, Schutz, Papierkorb, Stand, Signaturen) und Anleitung „So dockt eine App an“ mit Beispiel |
+| [ordner-abgleich.md](referenz/ordner-abgleich.md) | Regeln des Kits (Einordnung, Schutz, Papierkorb, Stand, Signaturen) und Anleitung „So dockt eine App an“ mit Beispiel, „Vorschau-UI einbetten“ mit Identifier-Liste |
 
 ## Vorhaben
 
 | Vorhaben | Inhalt | Status |
 |---|---|---|
-| [2026-12-kit-kern.md](vorhaben/2026-12-kit-kern.md) | Kern und Vorschau-UI: K1–K5 und K7 gebaut, K6 (ViewKit) offen | in-arbeit |
+| [2026-12-kit-kern.md](vorhaben/2026-12-kit-kern.md) | Kern und Vorschau-UI: K1–K7 gebaut, Sichtprüfung (A5) über den Daily-Tracker | in-arbeit |
