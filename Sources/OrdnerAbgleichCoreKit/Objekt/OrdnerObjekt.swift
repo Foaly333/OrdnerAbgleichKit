@@ -168,6 +168,8 @@ nonisolated struct OrdnerUnveraendertAbgelehnt: Sendable, Equatable {
     var grund: String
     /// Dateien im Ordner: Pfad → SHA-256 (gleich dem Stand).
     var dateien: [String: String]
+    /// Dateien des Stands, die im Ordner fehlen (R14): Die App schreibt sie wieder hinaus.
+    var fehlend: [String] = []
 }
 
 /// Welche Seite der Leser gerade liest — für Prüfungen, die nur für den Ordner gelten.
@@ -189,11 +191,47 @@ public nonisolated struct OrdnerVerweisAngabe: Sendable, Equatable {
     /// Das Objekt enthält das Ziel (für die Ringprüfung: ein Objekt darf sich nicht
     /// selbst enthalten, auch nicht über andere).
     public var enthaelt: Bool
+    /// Weicher Verweis (Referenz R9): Fehlt das Ziel — es wird im selben Lauf gelöscht
+    /// oder es gibt es weder im Ordner noch in der App —, bleibt das verweisende Objekt
+    /// anwendbar; die App bekommt es in `wendeAn` und geht selbst mit dem fehlenden Ziel um
+    /// (z. B. Verweis als „verwaist“ halten oder den Abschnitt fallen lassen). Ein Ziel
+    /// falscher Art, ein abgelehntes oder ein nicht ausgewähltes neues Ziel wirkt wie bei
+    /// einem harten Verweis. Standard: hart.
+    public var weich: Bool
 
-    public init(ziel: OrdnerKennung, arten: Set<OrdnerArt> = [], stelle: String, enthaelt: Bool = false) {
+    public init(ziel: OrdnerKennung, arten: Set<OrdnerArt> = [], stelle: String, enthaelt: Bool = false,
+                weich: Bool = false) {
         self.ziel = ziel
         self.arten = arten
         self.stelle = stelle
         self.enthaelt = enthaelt
+        self.weich = weich
+    }
+}
+
+/// Eine Zeile, die beim Anwenden nur übernommen werden kann, wenn ein anderes Objekt
+/// danach in der App steht (Referenz R17): ein harter Verweis oder die Lage auf ein
+/// Objekt, das gelöscht werden kann, oder ein Verweis auf ein Objekt, das es nur im
+/// Ordner gibt.
+public nonisolated struct OrdnerAbhaengigkeit: Sendable, Equatable {
+    /// Wann das Ziel nach dem Anwenden fehlt.
+    public enum Bedingung: String, Sendable, Equatable {
+        /// Das Ziel ist außen gelöscht; es fehlt, wenn „In der App löschen“ gewählt ist.
+        case wirdGeloescht
+        /// Das Ziel gibt es nur im Ordner (neu bzw. in der App gelöscht); es fehlt, wenn es
+        /// nicht übernommen wird.
+        case wirdEingelesen
+    }
+
+    /// Das Ziel.
+    public var ziel: OrdnerKennung
+    /// Stelle im Dokument (`OrdnerVerweisAngabe.stelle`, „Lage“ für das Elternobjekt).
+    public var stelle: String
+    public var bedingung: Bedingung
+
+    public init(ziel: OrdnerKennung, stelle: String, bedingung: Bedingung) {
+        self.ziel = ziel
+        self.stelle = stelle
+        self.bedingung = bedingung
     }
 }

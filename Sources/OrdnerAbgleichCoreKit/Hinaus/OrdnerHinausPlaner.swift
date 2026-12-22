@@ -114,6 +114,10 @@ nonisolated enum OrdnerHinausPlaner {
         var appKennung: [OrdnerKennung: OrdnerKennung] = [:]
         for (app, plan) in planKennung { appKennung[plan] = app }
 
+        // Hash jeder Ordnerdatei beim Lesen, nach Vergleichsschlüssel.
+        var gelesenNachSchluessel: [String: (pfad: String, hash: String)] = [:]
+        for (pfad, inhalt) in rechnung.ordnerDateien { gelesenNachSchluessel[schluessel(pfad)] = (pfad, inhalt.hash) }
+
         // Pfade, die geschützten Objekten gehören (im Ordner wie im Abbild — eine
         // gemeinsame Datei bleibt so unverändert) oder abgelehnt sind.
         var geschuetztePfade = Set<String>()
@@ -125,14 +129,24 @@ nonisolated enum OrdnerHinausPlaner {
                 geschuetztePfade.insert(schluessel(pfad))
             }
         }
+        var abgelehntePfade = Set<String>()
         for abgelehnt in rechnung.ordner.abgelehnt {
-            geschuetztePfade.insert(schluessel(abgelehnt.pfad))
-            for pfad in abgelehnt.bereich.pfade { geschuetztePfade.insert(schluessel(pfad)) }
+            abgelehntePfade.insert(schluessel(abgelehnt.pfad))
+            for pfad in abgelehnt.bereich.pfade { abgelehntePfade.insert(schluessel(pfad)) }
             for ordner in abgelehnt.bereich.ordner { geschuetzteOrdner.append(schluessel(ordner) + "/") }
         }
+        geschuetztePfade.formUnion(abgelehntePfade)
         func istGeschuetzt(_ pfad: String) -> Bool {
             let s = schluessel(pfad)
             return geschuetztePfade.contains(s) || geschuetzteOrdner.contains { s.hasPrefix($0) }
+        }
+        // Eine gemeinsame Datei, die im Ordner fehlt (R8, R14): Schreiben ändert nichts,
+        // was ein unangetastetes Objekt dort hat — außer sie liegt im Bereich einer
+        // Ablehnung (dort schreibt die App nie).
+        func fehltUndIstFrei(_ pfad: String) -> Bool {
+            let s = schluessel(pfad)
+            return gelesenNachSchluessel[s] == nil && !abgelehntePfade.contains(s)
+                && !geschuetzteOrdner.contains { s.hasPrefix($0) }
         }
 
         // Geteilte Dateien (R12): Eine Datei, die irgendein Objekt des neuen Abbilds
@@ -145,9 +159,6 @@ nonisolated enum OrdnerHinausPlaner {
         func darfEntfernen(_ pfad: String) -> Bool {
             !istGeschuetzt(pfad) && !referenziert.contains(schluessel(pfad))
         }
-        // Hash jeder Ordnerdatei beim Lesen, nach Vergleichsschlüssel.
-        var gelesenNachSchluessel: [String: (pfad: String, hash: String)] = [:]
-        for (pfad, inhalt) in rechnung.ordnerDateien { gelesenNachSchluessel[schluessel(pfad)] = (pfad, inhalt.hash) }
 
         // Objekte des neuen Abbilds.
         var objektPfade = Set<String>()
@@ -159,7 +170,7 @@ nonisolated enum OrdnerHinausPlaner {
 
             var blockiert = false
             for (pfad, inhalt) in objekt.dateien {
-                if istGeschuetzt(pfad) {
+                if istGeschuetzt(pfad), !fehltUndIstFrei(pfad) {
                     // Geschützt, aber im Ordner schon genau so (geteilte Datei eines
                     // unangetasteten Objekts): nichts zu schreiben, keine Blockade.
                     if gelesenNachSchluessel[schluessel(pfad)]?.hash == inhalt.hash {

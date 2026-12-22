@@ -114,6 +114,15 @@ public nonisolated enum OrdnerEinordner {
             if let unveraendert {
                 // Ohne lesbare Ordnerfassung gibt es nichts wieder einzulesen.
                 if case .inAppGeloescht = einordnung { zeile.sperrGrund = unveraendert.grund }
+                // Außen fehlende Dateien, die die App noch hat, schreibt sie wieder hinaus (R14).
+                if let a, !unveraendert.fehlend.isEmpty {
+                    let s = OrdnerNamen.vergleichsschluessel
+                    let vorhanden = Set(a.dateien.keys.map(s))
+                    zeile.wiederherzustellen = unveraendert.fehlend.filter { vorhanden.contains(s($0)) }.sorted()
+                    if einordnung == .unveraendert, !zeile.wiederherzustellen.isEmpty {
+                        einordnung = .hinaus(.wiederherstellen)
+                    }
+                }
                 zeile.einordnung = einordnung
                 zeilen.append(zeile)
                 continue
@@ -137,7 +146,46 @@ public nonisolated enum OrdnerEinordner {
             zeilen.append(zeile)
         }
         ergaenzeVerwendungen(&zeilen, app: app, domaene: domaene)
+        ergaenzeAbhaengigkeiten(&zeilen, app: app, ordner: ordner, domaene: domaene)
         return sortiert(zeilen, domaene: domaene)
+    }
+
+    /// Trägt an Zeilen, die eingelesen werden können, die Objekte ein, ohne die sie beim
+    /// Anwenden nicht übernommen werden können (R17): Lage und harte Verweise auf außen
+    /// Gelöschtes, Lage und jeder Verweis auf Objekte, die es nur im Ordner gibt.
+    static func ergaenzeAbhaengigkeiten<D: OrdnerAbgleichDomaene>(_ zeilen: inout [OrdnerPlanZeile],
+                                                                  app: OrdnerLeseErgebnis<D.Dokument>,
+                                                                  ordner: OrdnerLeseErgebnis<D.Dokument>, domaene: D) {
+        var aussenGeloescht = Set<OrdnerKennung>()
+        for zeile in zeilen {
+            if case .aussenGeloescht = zeile.einordnung { aussenGeloescht.insert(zeile.kennung) }
+        }
+        for i in zeilen.indices {
+            switch zeilen[i].einordnung {
+            case .herein, .konflikt, .inAppGeloescht: break
+            default: continue
+            }
+            let kennung = zeilen[i].kennung
+            guard let objekt = ordner.objekte[kennung] else { continue }
+            var ziele: [(ziel: OrdnerKennung, stelle: String, weich: Bool)] = []
+            if let eltern = objekt.eltern { ziele.append((eltern, "Lage", false)) }
+            for verweis in domaene.verweise(objekt) { ziele.append((verweis.ziel, verweis.stelle, verweis.weich)) }
+            var abhaengig: [OrdnerAbhaengigkeit] = []
+            var gesehen = Set<String>()
+            for (ziel, stelle, weich) in ziele where ziel != kennung {
+                let bedingung: OrdnerAbhaengigkeit.Bedingung
+                if app.objekte[ziel] == nil, ordner.objekte[ziel] != nil {
+                    bedingung = .wirdEingelesen
+                } else if aussenGeloescht.contains(ziel), !weich {
+                    bedingung = .wirdGeloescht
+                } else {
+                    continue
+                }
+                guard gesehen.insert(ziel.text + "|" + bedingung.rawValue).inserted else { continue }
+                abhaengig.append(OrdnerAbhaengigkeit(ziel: ziel, stelle: stelle, bedingung: bedingung))
+            }
+            zeilen[i].haengtAn = abhaengig.sorted { ($0.ziel, $0.stelle) < ($1.ziel, $1.stelle) }
+        }
     }
 
     /// Gesammelte Ablehnungen einer Kennung beim Einordnen.
@@ -368,6 +416,11 @@ nonisolated enum OrdnerVerweisPruefung {
                 }
                 for verweis in domaene.verweise(objekt) {
                     guard let art = bekannt[verweis.ziel] else {
+                        // Weich (R9): Ein Ziel, das es nicht (mehr) gibt, übernimmt die App
+                        // selbst; nur ein abgelehntes oder nicht gewähltes neues hält auf.
+                        if verweis.weich, nichtGewaehlt[verweis.ziel] == nil, abgelehntImOrdner[verweis.ziel] == nil {
+                            continue
+                        }
                         unbekannt(verweis.ziel, stelle: verweis.stelle)
                         continue
                     }
@@ -527,6 +580,7 @@ nonisolated enum OrdnerUnveraendertPruefung {
 
         // Dateien der Ablehnungen einer Kennung — gleich dem Stand?
         var gleich: [OrdnerKennung: [String: String]] = [:]
+        var fehlendJeKennung: [OrdnerKennung: [String]] = [:]
         for (kennung, indizes) in eintraegeJeKennung {
             guard ordner.objekte[kennung] == nil, !appAbgelehnt.contains(kennung),
                   let eintrag = stand[kennung] else { continue }
@@ -547,8 +601,15 @@ nonisolated enum OrdnerUnveraendertPruefung {
             var standNachSchluessel: [String: String] = [:]
             for (pfad, hash) in eintrag.dateien { standNachSchluessel[s(pfad)] = hash }
             let ordnerGleich = dateien.allSatisfy { standNachSchluessel[s($0.key)] == $0.value }
-            let standGleich = eintrag.dateien.allSatisfy { vorhanden[s($0.key)]?.hash == $0.value }
-            if ordnerGleich, standGleich { gleich[kennung] = dateien }
+            // Jede Datei des Stands liegt unverändert im Ordner oder fehlt (dann schreibt die
+            // App sie wieder hinaus) — nur die Hauptdatei muss da sein.
+            let standGleich = eintrag.dateien.allSatisfy { pfad, hash in vorhanden[s(pfad)].map { $0.hash == hash } ?? true }
+                && vorhanden[s(eintrag.pfad)] != nil
+            if ordnerGleich, standGleich {
+                gleich[kennung] = dateien
+                let fehlend = eintrag.dateien.keys.filter { vorhanden[s($0)] == nil }.sorted()
+                if !fehlend.isEmpty { fehlendJeKennung[kennung] = fehlend }
+            }
         }
         guard !gleich.isEmpty else { return }
 
@@ -573,7 +634,8 @@ nonisolated enum OrdnerUnveraendertPruefung {
             ordner.unveraendert[kennung] = OrdnerUnveraendertAbgelehnt(
                 pfad: eintraege.first?.pfad ?? stand[kennung]?.pfad ?? kennung.text,
                 grund: eintraege.map(\.grund).joined(separator: " "),
-                dateien: dateien)
+                dateien: dateien,
+                fehlend: fehlendJeKennung[kennung] ?? [])
             verschoben.formUnion(indizes)
         }
         guard !verschoben.isEmpty else { return }

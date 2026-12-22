@@ -85,6 +85,12 @@ schreiben wollen, ist nichts zu tun, und sie gelten **nicht** als blockiert.
 oder auf eine falsche Art zeigt, die ihre Art wechseln oder sich über `enthaelt` selbst
 enthalten; ebenso jede Kennung, die mehrfach vorkommt (auch als innere Kennung). Beim Anwenden
 wird ein Objekt übersprungen, das auf ein nicht ausgewähltes neues Objekt verweist.
+Ein Verweis ist **hart** (Standard) oder **weich** (`OrdnerVerweisAngabe.weich`). Ein weicher
+Verweis auf ein Ziel, das es nirgends gibt oder das im selben Lauf gelöscht wird, macht nichts
+ungültig: Die Domäne geht in `wendeAn` damit um (z. B. fällt der Abschnitt eines gelöschten
+Eintrags weg, ein Verweiswert steht danach als „verwaist“). Auf ein Ziel falscher Art, ein
+abgelehntes oder ein nicht ausgewähltes neues Ziel wirkt auch ein weicher Verweis hart. Weich
+ist, was die Domäne ohne Ziel sinnvoll übernehmen kann; Elternobjekte sind immer hart.
 Meldungen: Ein Ziel, das es weder im Ordner noch in der App gibt, heißt „<Stelle>: verweist auf
 <Kennung>, das es weder im Ordner noch in der App gibt.“; ein Ziel, das im Ordner liegt, aber
 abgelehnt ist, „<Stelle>: hängt am abgelehnten Objekt <Art> „<Titel>“.“ (Folge-Ablehnung, R14).
@@ -146,6 +152,17 @@ Ordner schreiben“. Teilen sich mehrere Kennungen einen abgelehnten Bereich, gi
 „Wieder einlesen“ gesperrt (`sperrGrund` = Grund des Lesers). Eine außen geänderte, abgelehnte
 Fassung bleibt abgelehnt und geschützt (R2, R4).
 
+**Fehlende Dateien.** „Gleich dem Stand“ heißt: Die Hauptdatei ist vorhanden und gleicht dem
+Stand, jede weitere Datei des Objekts gleicht ihm **oder fehlt**. Fehlt eine Datei (etwa ein
+außen gelöschtes Bild unter `bilder/`), die die App für das Objekt noch hat, ist das keine
+Ablehnung: Die Zeile steht als `hinaus(.wiederherstellen)` mit
+`OrdnerPlanZeile.wiederherzustellen` („Datei wiederhergestellt“), und „In Ordner schreiben“
+bzw. der Abgleich schreiben die Datei zurück — auch wenn ein anderes, außen geändertes und
+abgelehntes Objekt sie ebenfalls nennt (R8: eine fehlende Datei zu schreiben ändert nichts,
+was dieses Objekt im Ordner hat). Ist die Hauptdatei außen geändert und nennt die fehlende
+Datei weiter, bleibt sie abgelehnt; der Grund des Lesers nennt dann den Ausweg (Datei
+zurücklegen, den Verweis entfernen oder die übrige Änderung zurücknehmen).
+
 Folge-Ablehnungen: Ein Objekt, das **nur** abgelehnt ist, weil es an einem abgelehnten
 **neuen** Objekt hängt (Lage oder Verweis), trägt `OrdnerPlanZeile.folgeVon` (Kennungen der
 Ursachen) und `istFolgeAblehnung`; die Vorschau zeigt solche Zeilen als eingeklappte
@@ -173,15 +190,33 @@ der Stand trägt die neuen Signaturen, ein zweiter Plan ist leer, soweit keine o
 (unentschieden, abgewählt, abgelehnt) übrig sind. Außen Geändertes, das nicht eingelesen wurde,
 bleibt unberührt (R2, R4). Zwei Folgen im Einzelnen:
 
-- Eine ausgewählte Ordnerfassung, die auf ein Objekt verweist, das im selben Lauf gelöscht wird,
-  wird übersprungen (Grund: Verweis ins Leere, R9) und bleibt unangetastet. Die App hat ihre
-  eigene Fassung als Folgewirkung womöglich schon geändert; nach dem Korrigieren außen ist das
-  dann ein Konflikt.
+- Eine ausgewählte Ordnerfassung, die **hart** auf ein Objekt verweist, das im selben Lauf
+  gelöscht wird, wird übersprungen und bleibt unangetastet — die Vorschau kündigt das an der
+  Zeile an (R17). Die App hat ihre eigene Fassung als Folgewirkung womöglich schon geändert;
+  nach dem Korrigieren außen ist das dann ein Konflikt. Ein **weicher** Verweis hält die
+  Fassung nicht auf (R9).
 - Ein Objekt, das danach weder im Abbild noch im Ordner steht (außen gelöscht und in der App
   gelöscht, auch als Folgewirkung ohne eigene Entscheidung), hinterlässt keine Dateien: Was die
   App laut Stand für es geschrieben hat und außerhalb seines Ordners liegt (geteilte Bilder),
   wandert in den Papierkorb, wenn kein Objekt es mehr nennt und der Hash dem Stand entspricht
   (R4, R12). Abgelehnte Zeilen sind ausgenommen.
+
+**R17 · Nichts wird still übersprungen.** Jede Zeile, die die Vorschau als „wird übernommen“
+zeigt, wird übernommen — oder das Ergebnis nennt sie mit Grund, und die Vorschau hat es
+vorher an der Zeile gesagt:
+
+- Hängt eine Zeile hart an einem Objekt, das bei den **aktuell gewählten** Entscheidungen
+  gelöscht wird, oder an einem neuen Objekt, das nicht übernommen wird (abgewählt, selbst
+  nicht übernehmbar — als Fixpunkt), zeigt die Vorschau „Wird nicht übernommen, solange …“
+  (`OrdnerAbgleichPlan.nichtUebernommen(auswahl:entscheidungen:)`, Grundlage
+  `OrdnerPlanZeile.haengtAn`). Der Hinweis verschwindet, sobald sich die Entscheidung ändert;
+  „Anwenden (n)“ zählt die Zeile nicht. `wendeAn` überspringt genau diese Zeilen, mit demselben
+  Grund unter `uebersprungen`.
+- Findet die Verweisprüfung beim Einlesen eine Ablehnung, die der Plan nicht vorhergesagt hat,
+  ist der Plan veraltet (R5) — es wird nichts angewendet.
+- Überspringt die Domäne in `wendeAn` selbst etwas (ihr Rückfall für Regeln der Vorprüfung,
+  R13), steht es unter `uebersprungen` und zusätzlich als Hinweis im Ergebnis. Was eine Domäne
+  vorhersagen kann, gehört in `pruefeVorab`.
 
 Für die App heißt das: Verweise, die sie über gespeicherte Kennungen statt über Beziehungen hält
 und die nach einem Löschen ins Leere zeigen, schreibt sie so, dass ihr Leser sie nicht als
@@ -502,6 +537,7 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
 | `ordnerAbgleich.vorschau.zeile.entscheidung` | Entscheidungsmenü einer Zeile (Wert: gewählte Entscheidung oder „Offen lassen“) |
 | `ordnerAbgleich.vorschau.zeile.offen` | „Ohne Entscheidung: bleibt unangetastet“ |
 | `ordnerAbgleich.vorschau.zeile.gesperrt` | „„<Entscheidung>“ ist nicht möglich: <Grund>“ (R13) |
+| `ordnerAbgleich.vorschau.zeile.nichtUebernommen` | „Wird nicht übernommen, solange …“ bei den aktuellen Entscheidungen (R17) |
 | `ordnerAbgleich.vorschau.entscheidung.<entscheidung>`, `….entscheidung.offen` | Einträge des Entscheidungsmenüs; `<entscheidung>`: `appBehalten`, `ordnerUebernehmen`, `inAppLoeschen`, `wiederHinausschreiben`, `imOrdnerEntfernen`, `wiederEinlesen` |
 | `ordnerAbgleich.vorschau.loeschBestaetigung.loeschen`, `….abbrechen` | zweite Bestätigung bei Massenlösch-Warnung |
 | `ordnerAbgleich.vorschau.zusammenfassung` | Fußleiste: was beim Anwenden geschieht |

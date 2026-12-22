@@ -99,11 +99,15 @@ struct OrdnerFolgewirkungK11Tests {
         let vorher = try #require(u.daten(Self.dritte))
 
         let plan = try await u.plane()
-        let ergebnis = try await u.wendeAn(plan, entscheidungen: OrdnerEntscheidungen([OrdnerKennung(K.notiz2): .inAppLoeschen]))
-        // R9/R16: Zu Löschendes gilt beim Einlesen als unbekannt — die Ordnerfassung kann so
-        // nicht herein; sie bleibt mit Grund übersprungen und unangetastet (R2).
+        let entscheidungen = OrdnerEntscheidungen([OrdnerKennung(K.notiz2): .inAppLoeschen])
+        // R17: Die Vorschau zeigt schon, dass die Zeile bei dieser Entscheidung nicht übernommen wird.
+        let vorhersage = try #require(plan.nichtUebernommen(auswahl: plan.standardAuswahl, entscheidungen: entscheidungen)[OrdnerKennung(K.notiz3)])
+        let ergebnis = try await u.wendeAn(plan, entscheidungen: entscheidungen)
+        // R9/R16: Ein harter Verweis auf Gelöschtes — die Ordnerfassung kann so nicht herein;
+        // sie bleibt mit Grund übersprungen und unangetastet (R2).
         let uebersprungen = try #require(ergebnis.eingelesen.uebersprungen.first { $0.kennung == OrdnerKennung(K.notiz3) })
-        #expect(uebersprungen.grund.contains("weder im Ordner noch in der App"))
+        #expect(uebersprungen.grund == vorhersage.grund)
+        #expect(uebersprungen.grund.contains("solange Notiz „Zweite“ in der App gelöscht wird"))
         #expect(u.domaene.zustand.notizen[K.notiz2] == nil)
         #expect(u.domaene.zustand.notizen[K.notiz3]?.text == "Drei")
         #expect(u.daten(Self.dritte) == vorher)

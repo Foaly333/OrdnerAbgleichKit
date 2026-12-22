@@ -19,6 +19,10 @@ public nonisolated enum OrdnerHinausArt: String, Sendable, Equatable {
     /// Inhalt gleich, aber der Pfad im Ordner weicht vom Pfad der App ab (außen
     /// umbenannt): Die App schreibt an ihren Pfad, die alten Dateien wandern dorthin.
     case umbenennen
+    /// App und Ordner gleich dem Stand, aber außen fehlt eine Datei, die die App für das
+    /// Objekt geschrieben hat (z. B. ein geteiltes Bild): Die App schreibt sie wieder
+    /// hinaus (`OrdnerPlanZeile.wiederherzustellen`, Referenz R14).
+    case wiederherstellen
 }
 
 /// Wie ein Objekt hereinkommt.
@@ -173,12 +177,22 @@ public nonisolated struct OrdnerPlanZeile: Sendable, Equatable, Identifiable {
     /// Bei „abgelehnt“: Folge-Ablehnung — die Zeile hängt nur an diesen abgelehnten
     /// Objekten (Verweis, Lage). Leer bei einer ursächlichen Ablehnung (Referenz R14).
     public var folgeVon: [OrdnerKennung]
+    /// Bei Zeilen, die eingelesen werden können („herein“, Konflikt, in der App gelöscht):
+    /// Objekte, ohne die die Zeile beim Anwenden nicht übernommen werden kann (Referenz
+    /// R17). Ob sie es bei den aktuell gewählten Entscheidungen wird, sagt
+    /// `OrdnerAbgleichPlan.nichtUebernommen(auswahl:entscheidungen:)`.
+    public var haengtAn: [OrdnerAbhaengigkeit]
+    /// Bei `hinaus(.wiederherstellen)` (und einem zugleich in der App geänderten Objekt):
+    /// Dateien, die außen fehlen und die die App wieder hinausschreibt (Referenz R14).
+    public var wiederherzustellen: [String]
 
     public init(kennung: OrdnerKennung, art: OrdnerArt, titel: String, einordnung: OrdnerEinordnung,
                 appPfad: String? = nil, ordnerPfad: String? = nil, standPfad: String? = nil,
                 ohneKennung: Bool = false, ueberschreibtAussen: Bool = false, differenz: OrdnerDifferenz? = nil,
                 verwendetIn: [OrdnerVerwendung] = [], inhalte: [OrdnerKennung] = [], sperrGrund: String? = nil,
-                folgeVon: [OrdnerKennung] = []) {
+                folgeVon: [OrdnerKennung] = [], haengtAn: [OrdnerAbhaengigkeit] = [], wiederherzustellen: [String] = []) {
+        self.haengtAn = haengtAn
+        self.wiederherzustellen = wiederherzustellen
         self.kennung = kennung
         self.art = art
         self.titel = titel

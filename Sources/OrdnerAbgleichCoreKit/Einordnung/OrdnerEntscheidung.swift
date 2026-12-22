@@ -176,3 +176,91 @@ public nonisolated enum OrdnerNeubeginn {
         return "\(n) von \(OrdnerZahlwort.anzahl(m, "Objekt", "Objekten")) \(n == 1 ? "fehlt" : "fehlen") im Ordner – wurde der Ordner geleert oder ersetzt? Sie gelten als außen gelöscht und bleiben ohne Entscheidung in der App und im Ordner unangetastet; „Alle: In der App löschen“ ist gesperrt, jedes einzelne Löschen braucht eine eigene Bestätigung. Soll der Ordner neu beschrieben werden: „Neu beginnen…“ wählen (oder den Ordner ganz leeren)."
     }
 }
+
+// MARK: - Was beim Anwenden nicht übernommen würde (R17)
+
+/// Eine Zeile, die eingelesen werden soll, beim Anwenden aber nicht übernommen werden
+/// kann, weil ein Objekt fehlen wird, an dem sie hängt (Referenz R17).
+public nonisolated struct OrdnerNichtUebernommen: Sendable, Equatable {
+    /// Die Zeile.
+    public var kennung: OrdnerKennung
+    /// Die Ursachen: Objekte, die danach fehlen.
+    public var wegen: [OrdnerKennung]
+    /// Klartext für Vorschau und Ergebnis, z. B. „Wird nicht übernommen, solange Notiz
+    /// „Zweite“ in der App gelöscht wird (siehe).“
+    public var grund: String
+
+    public init(kennung: OrdnerKennung, wegen: [OrdnerKennung], grund: String) {
+        self.kennung = kennung
+        self.wegen = wegen
+        self.grund = grund
+    }
+}
+
+public nonisolated extension OrdnerAbgleichPlan {
+
+    /// Kennungen, die bei dieser Auswahl und diesen Entscheidungen eingelesen werden
+    /// sollen: gewählte „herein“-Zeilen, „Ordner übernehmen“, „Wieder einlesen“.
+    func einzulesen(auswahl: Set<OrdnerKennung>, entscheidungen: OrdnerEntscheidungen) -> Set<OrdnerKennung> {
+        let gueltig = entscheidungen.gueltig(fuer: self)
+        var ergebnis = Set(zeilen.filter { $0.istWaehlbar && auswahl.contains($0.kennung) }.map(\.kennung))
+        for (kennung, entscheidung) in gueltig where entscheidung == .ordnerUebernehmen || entscheidung == .wiederEinlesen {
+            ergebnis.insert(kennung)
+        }
+        return ergebnis
+    }
+
+    /// Was bei dieser Auswahl und diesen Entscheidungen eingelesen werden soll, aber nicht
+    /// übernommen werden kann (R17): Eine Zeile hängt (`OrdnerPlanZeile.haengtAn`) an einem
+    /// Objekt, das „In der App löschen“ entfernt oder das es nur im Ordner gibt und das
+    /// nicht übernommen wird — auch, weil es selbst nicht übernommen werden kann
+    /// (Fixpunkt). Die Vorschau zeigt diese Zeilen, die Engine überspringt genau sie.
+    func nichtUebernommen(auswahl: Set<OrdnerKennung>, entscheidungen: OrdnerEntscheidungen)
+        -> [OrdnerKennung: OrdnerNichtUebernommen] {
+        guard zeilen.contains(where: { !$0.haengtAn.isEmpty }) else { return [:] }
+        return nichtUebernommen(einzulesen: einzulesen(auswahl: auswahl, entscheidungen: entscheidungen),
+                                geloescht: entscheidungen.kennungen(.inAppLoeschen, in: self))
+    }
+
+    /// Wie oben, mit den einzulesenden und den in der App zu löschenden Kennungen.
+    func nichtUebernommen(einzulesen: Set<OrdnerKennung>, geloescht: Set<OrdnerKennung>)
+        -> [OrdnerKennung: OrdnerNichtUebernommen] {
+        let abhaengige = zeilen.filter { !$0.haengtAn.isEmpty && einzulesen.contains($0.kennung) }
+        guard !abhaengige.isEmpty else { return [:] }
+        var titel: [OrdnerKennung: String] = [:]
+        let ziele = Set(abhaengige.flatMap { $0.haengtAn.map(\.ziel) })
+        for zeile in zeilen where ziele.contains(zeile.kennung) {
+            titel[zeile.kennung] = "\(darstellung(zeile.art).bezeichnung) „\(zeile.titel)“"
+        }
+        var ergebnis: [OrdnerKennung: OrdnerNichtUebernommen] = [:]
+        var geaendert = true
+        while geaendert {
+            geaendert = false
+            for zeile in abhaengige where ergebnis[zeile.kennung] == nil {
+                var wegen: [OrdnerKennung] = []
+                var saetze: [String] = []
+                for abhaengigkeit in zeile.haengtAn {
+                    let ziel = abhaengigkeit.ziel
+                    let name = titel[ziel] ?? ziel.text
+                    switch abhaengigkeit.bedingung {
+                    case .wirdGeloescht where geloescht.contains(ziel):
+                        saetze.append("solange \(name) in der App gelöscht wird (\(abhaengigkeit.stelle))")
+                    case .wirdEingelesen where !einzulesen.contains(ziel):
+                        saetze.append("solange \(name) nicht übernommen wird (\(abhaengigkeit.stelle))")
+                    case .wirdEingelesen where ergebnis[ziel] != nil:
+                        saetze.append("weil \(name) nicht übernommen werden kann (\(abhaengigkeit.stelle))")
+                    default:
+                        continue
+                    }
+                    if !wegen.contains(ziel) { wegen.append(ziel) }
+                }
+                guard !saetze.isEmpty else { continue }
+                ergebnis[zeile.kennung] = OrdnerNichtUebernommen(
+                    kennung: zeile.kennung, wegen: wegen,
+                    grund: "Wird nicht übernommen, " + saetze.joined(separator: " und ") + ".")
+                geaendert = true
+            }
+        }
+        return ergebnis
+    }
+}

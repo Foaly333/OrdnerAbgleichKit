@@ -430,7 +430,8 @@ struct OrdnerRundlaufTests {
 
         let ergebnis = try await u.wendeAn(plan, auswahl: [OrdnerKennung(x)])
         #expect(ergebnis.eingelesen.uebersprungen.map(\.kennung) == [OrdnerKennung(x)])
-        #expect(ergebnis.eingelesen.uebersprungen.first?.grund.contains("nicht zur Übernahme ausgewählt") == true)
+        // R17: derselbe Grund, den die Vorschau an der Zeile zeigt.
+        #expect(ergebnis.eingelesen.uebersprungen.first?.grund == "Wird nicht übernommen, solange Notiz „Y“ nicht übernommen wird (siehe).")
         #expect(u.domaene.zustand.notizen[x] == nil)
         #expect(u.text("ohne-mappe/X.notiz/notiz.yaml") != nil, "nicht übernommen, nicht entfernt")
     }

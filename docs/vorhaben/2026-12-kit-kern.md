@@ -107,6 +107,11 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   Laufzeit-Regex, Folge-Ablehnungen der Vorprüfung (`pruefeVorabMitFolgen`,
   `OrdnerVorabGrund`), Dativ der Mehrzahl (`mehrzahlDativ`); Laufzeit-Suite mit 2.500/5.000
   Notizen; 0.3.0
+- [~] K13 · Befunde der dritten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22, S14):
+  weiche Verweise (`OrdnerVerweisAngabe.weich`), nichts still überspringen (R17:
+  `OrdnerPlanZeile.haengtAn`, `OrdnerAbgleichPlan.nichtUebernommen`, Hinweis an der Zeile,
+  Zähler, unvorhergesagte Verweisablehnung = „Plan veraltet“), außen fehlende Dateien werden
+  wiederhergestellt (R14, `OrdnerHinausArt.wiederherstellen`); 0.4.0
 
 ## 5 Abnahme
 
@@ -358,5 +363,38 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   Paketreferenz) grün.
 - **Offen:** Sichtprüfung der Untergruppe „Als Folge abgelehnt“ und der Dativ-Texte im
   Daily-Tracker (dort S13).
+
+### 2026-12-22 · K13 gebaut (dritte Sichtprüfung im Daily-Tracker)
+
+- **Absicht:** Befunde G (Tag still übersprungen) und H (gelöschtes Bild ohne Ausweg) der
+  dritten Sichtprüfung im Daily-Tracker, soweit sie im Kit liegen.
+- **Ursache G:** `OrdnerAbgleichEngine.liesEin` prüfte die Verweise gegen Auswahl und
+  Löschungen erst beim Anwenden und übersprang mit „verweist auf …, das es weder im Ordner noch
+  in der App gibt“ — die Vorschau hatte die Zeile als „wird übernommen“ gezeigt. Verweise
+  kannten nur „hart“.
+- **Ursache H:** `OrdnerUnveraendertPruefung.trenne` verlangte jede Datei des Stands mit
+  gleichem Hash; ein außen gelöschtes geteiltes Bild machte alle Nutzer zu „abgelehnt (Bild
+  fehlt)“, und `OrdnerHinausPlaner` schützte die Datei, weil sie im Bereich einer Ablehnung lag.
+- **Änderung:** `OrdnerVerweisAngabe.weich`; `OrdnerEinordner.ergaenzeAbhaengigkeiten` füllt
+  `OrdnerPlanZeile.haengtAn` (harte Verweise und Lage auf außen Gelöschtes bzw. auf neue
+  Ordnerobjekte); `OrdnerAbgleichPlan.nichtUebernommen` (Fixpunkt) und `einzulesen` in
+  `OrdnerEntscheidung.swift`; `liesEin` überspringt genau die Vorhersage, eine sonstige
+  Verweisablehnung ist `planVeraltet`, Domänen-Überspringen gibt einen Hinweis. `trenne` lässt
+  fehlende Nebendateien zu (`fehlend`), der Einordner macht daraus `hinaus(.wiederherstellen)`
+  mit `wiederherzustellen`; der Hinaus-Planer schreibt eine fehlende Datei auch im Bereich einer
+  Ablehnung. ViewKit: Hinweis an der Zeile, Detail, Zähler, Erklärung, Status „Datei
+  wiederhergestellt“. Testdomäne: Option `weicheVerweise`. CHANGELOG 0.4.0, Referenz R9, R14,
+  R16, neu R17, §4.4.
+- **Tests:** neu `OrdnerNichtStillK13Tests` (harter und weicher Verweis mit Löschen im selben
+  Lauf und Entscheidungswechsel, weicher Verweis ins Leere, abgewähltes neues Ziel, Kette,
+  fehlendes geteiltes Bild: schreiben, abgleichen, Verweis entfernt, YAML sonst geändert) und
+  `OrdnerVorschauK13Tests` (Hinweis und Zähler folgen der Entscheidung, „Datei
+  wiederhergestellt“); angepasst K11 `ausgewaehlterVerweisAufGeloeschtes` und Rundlauf
+  `verweise` (neuer Grund). `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS'
+  test` → CoreKit 94 Tests in 15 Suiten, ViewKit 29 Tests in 4 Suiten grün; iOS-Build grün.
+- **Grenzen:** Ein `enthaelt`-Ring, der erst durch eine Teilauswahl entsteht, sagt der Plan
+  nicht voraus (Anwenden meldet dann „Plan veraltet“). Was die Domäne erst in `wendeAn`
+  überspringt, kann das Kit nicht vorhersagen; es steht im Ergebnis als Hinweis.
+- **Offen:** Sichtprüfung im Daily-Tracker (dort S14).
 
 ## 7 Abschluss

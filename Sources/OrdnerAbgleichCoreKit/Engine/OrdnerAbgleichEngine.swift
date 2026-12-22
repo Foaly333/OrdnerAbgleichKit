@@ -437,12 +437,16 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
                                                               titel: zeile?.titel ?? kennung.text, grund: grund))
         }
 
-        // Ein Objekt, das auf ein nicht gewähltes neues Objekt verweist oder in einem
-        // nicht gewählten neuen Elternobjekt liegt, wird übersprungen.
+        // Was die Vorschau bei dieser Wahl als „wird nicht übernommen“ zeigt (R17), wird
+        // übersprungen — mit demselben Grund. Ein Objekt, das auf ein nicht gewähltes neues
+        // Objekt verweist, in einem solchen liegt oder hart auf ein im selben Lauf
+        // gelöschtes zeigt, steht dort.
+        let vorhersage = plan.nichtUebernommen(einzulesen: einzulesen, geloescht: zuLoeschen)
+        for (kennung, eintrag) in vorhersage.sorted(by: { $0.key < $1.key }) { ueberspringe(kennung, eintrag.grund) }
         var gewaehlt = OrdnerLeseErgebnis<Domaene.Dokument>()
         var nichtGewaehlt: [OrdnerKennung: OrdnerObjekt<Domaene.Dokument>] = [:]
         for (kennung, objekt) in rechnung.ordner.objekte {
-            if einzulesen.contains(kennung) {
+            if einzulesen.contains(kennung), vorhersage[kennung] == nil {
                 gewaehlt.objekte[kennung] = objekt
             } else if rechnung.app.objekte[kennung] == nil {
                 nichtGewaehlt[kennung] = objekt
@@ -452,9 +456,9 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         var app = rechnung.app
         for kennung in zuLoeschen { app.objekte.removeValue(forKey: kennung) }
         let geprueft = OrdnerVerweisPruefung.pruefe(gewaehlt, gegen: app, domaene: domaene, nichtGewaehlt: nichtGewaehlt)
-        for abgelehnt in geprueft.abgelehnt {
-            if let kennung = abgelehnt.kennung { ueberspringe(kennung, abgelehnt.grund) }
-        }
+        // Nichts wird still übersprungen (R17): Lehnt die Prüfung hier noch etwas ab, das
+        // die Vorschau als „wird übernommen“ zeigte, wird nichts angewendet.
+        if geprueft.abgelehnt.contains(where: { $0.kennung != nil }) { throw OrdnerAbgleichFehler.planVeraltet }
 
         let einleseZeilen = Self.geordnet(Array(geprueft.objekte.values), domaene: domaene).compactMap { objekt in
             plan.zeile(objekt.kennung).map {
@@ -479,6 +483,14 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         ergebnis.vergebeneKennungen = bericht.vergebeneKennungen
         ergebnis.hinweise = bericht.hinweise
         for (kennung, grund) in bericht.uebersprungen.sorted(by: { $0.key < $1.key }) { ueberspringe(kennung, grund) }
+        // Was die App erst hier überspringt, hätte ihre Vorprüfung (R13) melden sollen; das
+        // Ergebnis sagt es ausdrücklich (R17).
+        let unangekuendigt = einleseZeilen.filter { bericht.uebersprungen[$0.zeile.kennung] != nil }
+        if !unangekuendigt.isEmpty {
+            let namen = unangekuendigt.prefix(3).map { "\(domaene.darstellung($0.zeile.art).bezeichnung) „\($0.zeile.titel)“" }
+            let rest = unangekuendigt.count > 3 ? " und \(unangekuendigt.count - 3) weitere" : ""
+            ergebnis.hinweise.append("\(OrdnerZahlwort.anzahl(unangekuendigt.count, "Objekt", "Objekte")) aus der Vorschau \(unangekuendigt.count == 1 ? "wurde" : "wurden") beim Einlesen übersprungen: \(namen.joined(separator: ", "))\(rest). Die Gründe stehen unter „Übersprungen“.")
+        }
         for zeile in einleseZeilen where bericht.uebersprungen[zeile.zeile.kennung] == nil {
             let kennung = zeile.zeile.kennung
             ergebnis.angewendet.insert(kennung)

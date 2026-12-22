@@ -79,6 +79,11 @@ final class OrdnerAbgleichVorschauViewModel {
     // Fortgeschrieben je Änderung.
     private var ausgewaehltJeGruppe: [OrdnerVorschauGruppe: Int] = [:]
     private var entschiedenJeGruppe: [OrdnerVorschauGruppe: Int] = [:]
+    /// Zeilen, die bei der aktuellen Auswahl und den Entscheidungen nicht übernommen
+    /// würden (R17) — fortgeschrieben je Änderung.
+    private(set) var nichtUebernommen: [OrdnerKennung: OrdnerNichtUebernommen] = [:]
+    /// Der Plan hat Zeilen mit `haengtAn` (sonst entfällt die Vorhersage).
+    private var hatAbhaengigkeiten = false
 
     private let anbindung: OrdnerAbgleichAnbindung
     private let beendet: (OrdnerAnwendeErgebnis, Duration) -> Void
@@ -128,20 +133,48 @@ final class OrdnerAbgleichVorschauViewModel {
         moeglichJeKennung = moeglich
         sammelJeGruppe = sammel.mapValues { angeboten in OrdnerEntscheidung.allCases.filter { angeboten.contains($0) } }
         gruppen = OrdnerVorschauGruppe.allCases.filter { jeGruppe[$0]?.isEmpty == false }
+        hatAbhaengigkeiten = plan.zeilen.contains { !$0.haengtAn.isEmpty }
         zaehleAuswahl()
         zaehleEntscheidungen()
+    }
+
+    /// Rechnet nach jeder Änderung der Auswahl oder einer Entscheidung neu, was nicht
+    /// übernommen würde (R17).
+    private func sageVoraus() {
+        guard hatAbhaengigkeiten else {
+            if !nichtUebernommen.isEmpty { nichtUebernommen = [:] }
+            return
+        }
+        let gueltig = gueltigeEntscheidungen
+        var einzulesen = auswahl
+        var geloescht = Set<OrdnerKennung>()
+        for (kennung, entscheidung) in gueltig {
+            switch entscheidung {
+            case .ordnerUebernehmen, .wiederEinlesen: einzulesen.insert(kennung)
+            case .inAppLoeschen: geloescht.insert(kennung)
+            default: break
+            }
+        }
+        nichtUebernommen = plan.nichtUebernommen(einzulesen: einzulesen, geloescht: geloescht)
+    }
+
+    /// Hinweis an der Zeile: „Wird nicht übernommen, solange …“; `nil`, wenn sie übernommen wird.
+    func nichtUebernommenHinweis(_ kennung: OrdnerKennung) -> String? {
+        nichtUebernommen[kennung]?.grund
     }
 
     private func zaehleAuswahl() {
         var zaehler: [OrdnerVorschauGruppe: Int] = [:]
         for kennung in auswahl { if let gruppe = gruppeJeKennung[kennung] { zaehler[gruppe, default: 0] += 1 } }
         ausgewaehltJeGruppe = zaehler
+        sageVoraus()
     }
 
     private func zaehleEntscheidungen() {
         var zaehler: [OrdnerVorschauGruppe: Int] = [:]
         for kennung in entscheidungen.keys { if let gruppe = gruppeJeKennung[kennung] { zaehler[gruppe, default: 0] += 1 } }
         entschiedenJeGruppe = zaehler
+        sageVoraus()
     }
 
     // MARK: - Gruppen
@@ -252,6 +285,8 @@ final class OrdnerAbgleichVorschauViewModel {
     func kurzfassung(_ zeile: OrdnerPlanZeile) -> String? {
         switch zeile.einordnung {
         case .abgelehnt(let grund): grund
+        case .hinaus(.wiederherstellen):
+            "fehlt im Ordner: " + zeile.wiederherzustellen.map(OrdnerVorschauText.kurzPfad).joined(separator: ", ")
         case .aussenGeloescht, .inAppGeloescht: loeschHinweise(zeile).first
         case .herein(.verschoben), .herein(.verschobenUndGeaendert): OrdnerVorschauText.kurzfassungVerschoben(zeile.differenz)
         default: OrdnerVorschauText.kurzfassung(zeile.differenz, istNeu: zeile.einordnung == .herein(.neu))
@@ -271,6 +306,12 @@ final class OrdnerAbgleichVorschauViewModel {
                 self.zeile(kennung).map { "\(darstellung($0).bezeichnung) „\($0.titel)“" } ?? kennung.text
             }
             hinweise.append("Nur als Folge abgelehnt — hängt an \(OrdnerVorschauText.aufzaehlung(ursachen)). Wird die Ursache behoben, kommt die Zeile beim nächsten Abgleich mit.")
+        }
+        if let grund = nichtUebernommenHinweis(zeile.kennung) {
+            hinweise.append(grund + " Ändert sich die Entscheidung, kommt die Zeile mit; sonst bleibt sie unangetastet und steht im Ergebnis unter „Übersprungen“.")
+        }
+        if !zeile.wiederherzustellen.isEmpty {
+            hinweise.append("Im Ordner \(zeile.wiederherzustellen.count == 1 ? "fehlt" : "fehlen") \(OrdnerVorschauText.aufzaehlung(zeile.wiederherzustellen.map { "„\($0)“" })); die App schreibt sie wieder hinaus. Die übrigen Dateien sind unverändert.")
         }
         if zeile.ohneKennung {
             hinweise.append("Die Datei hat keine Kennung. Die App vergibt sie beim Einlesen und schreibt sie zurück.")
@@ -344,6 +385,7 @@ final class OrdnerAbgleichVorschauViewModel {
         guard let gruppe = gruppeJeKennung[kennung] else { return }
         if vorher == nil, neu != nil { entschiedenJeGruppe[gruppe, default: 0] += 1 }
         if vorher != nil, neu == nil { entschiedenJeGruppe[gruppe, default: 0] -= 1 }
+        sageVoraus()
     }
 
     /// Zweite Bestätigung erteilt: „In der App löschen“ gilt.
@@ -499,6 +541,7 @@ final class OrdnerAbgleichVorschauViewModel {
         } else if auswahl.remove(kennung) != nil {
             ausgewaehltJeGruppe[gruppe, default: 0] -= 1
         }
+        sageVoraus()
     }
 
     func wechsle(_ kennung: OrdnerKennung) {
@@ -576,8 +619,15 @@ final class OrdnerAbgleichVorschauViewModel {
     /// Konflikte und Löschungen ohne Entscheidung.
     var anzahlOffen: Int { anzahlUnberuehrt - anzahlEntscheidungen }
 
-    /// Was angewendet wird: gewählte „herein“-Zeilen und Entscheidungen.
-    var anzahlAnzuwenden: Int { anzahlAusgewaehlt + anzahlEntscheidungen }
+    /// Was angewendet wird: gewählte „herein“-Zeilen und Entscheidungen — ohne die, die
+    /// nicht übernommen würden (R17).
+    var anzahlAnzuwenden: Int { anzahlAusgewaehlt + anzahlEntscheidungen - anzahlNichtUebernommen }
+
+    /// Gewählte bzw. entschiedene Zeilen, die nicht übernommen würden (R17).
+    var anzahlNichtUebernommen: Int { nichtUebernommen.count }
+
+    /// Gewählte „herein“-Zeilen, die tatsächlich eingelesen werden.
+    private var anzahlEingelesen: Int { auswahl.count { nichtUebernommen[$0] == nil } }
 
     /// Gibt es nichts einzulesen oder zu entscheiden, aber etwas hinauszuschreiben,
     /// heißt der Knopf „Hinausschreiben“. Löschungen nennt er ausdrücklich.
@@ -600,9 +650,13 @@ final class OrdnerAbgleichVorschauViewModel {
         let hinaus = anzahlHinaus
         if anzahlAnzuwenden == 0, hinaus == 0 {
             saetze.append("Es gibt nichts anzuwenden.")
-        } else if anzahlAusgewaehlt > 0 || hinaus > 0 {
-            let ein = OrdnerVorschauText.anzahl(anzahlAusgewaehlt, ("Objekt wird", "Objekte werden"))
+        } else if anzahlEingelesen > 0 || hinaus > 0 {
+            let ein = OrdnerVorschauText.anzahl(anzahlEingelesen, ("Objekt wird", "Objekte werden"))
             saetze.append("\(ein) eingelesen, \(hinaus) hinausgeschrieben.")
+        }
+        if anzahlNichtUebernommen > 0 {
+            let n = anzahlNichtUebernommen
+            saetze.append("\(OrdnerVorschauText.anzahl(n, ("Zeile wird", "Zeilen werden"))) nicht übernommen, weil sie an Gelöschtem oder nicht Übernommenem \(n == 1 ? "hängt" : "hängen") (an der Zeile vermerkt).")
         }
         let abgewaehlt = anzahlWaehlbar - anzahlAusgewaehlt
         if abgewaehlt > 0 {

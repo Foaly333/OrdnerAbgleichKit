@@ -3,6 +3,47 @@
 Solange das Paket `0.x` ist, heißt ein neuer **Minor**-Stand „Schnittstelle geändert“,
 ein **Patch** „nur Fehlerbehebung“.
 
+## 0.4.0 — 2026-12-22
+
+K13 (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`): Befunde der dritten Sichtprüfung im
+Daily-Tracker — nichts wird still übersprungen, weiche Verweise, außen fehlende Dateien. Rein
+additiv; bestehende Signaturen unverändert.
+
+### Neu — `OrdnerAbgleichCoreKit`
+
+- **Weiche Verweise (R9):** `OrdnerVerweisAngabe.weich: Bool` (neuer letzter Parameter
+  `weich:` im Initialisierer, Standard `false` = hart). Ein weicher Verweis auf ein Ziel, das im
+  selben Lauf gelöscht wird oder nirgends existiert, hält das verweisende Objekt nicht auf; die
+  Domäne geht in `wendeAn` selbst damit um. Auf eine falsche Art, ein abgelehntes oder ein nicht
+  ausgewähltes neues Ziel wirkt er weiter hart.
+- **Abhängigkeiten im Plan (R17):** `OrdnerPlanZeile.haengtAn: [OrdnerAbhaengigkeit]`
+  (`ziel`, `stelle`, `bedingung`: `.wirdGeloescht` | `.wirdEingelesen`) und
+  `OrdnerAbgleichPlan.nichtUebernommen(auswahl:entscheidungen:) -> [OrdnerKennung:
+  OrdnerNichtUebernommen]` (`kennung`, `wegen`, `grund`) sowie
+  `OrdnerAbgleichPlan.einzulesen(auswahl:entscheidungen:)`: welche Zeilen bei den aktuell
+  gewählten Entscheidungen nicht übernommen würden, mit demselben Grund, den das Ergebnis
+  unter „Übersprungen“ nennt.
+- **Fehlende Dateien (R14):** `OrdnerHinausArt.wiederherstellen` und
+  `OrdnerPlanZeile.wiederherzustellen: [String]` — fehlt im Ordner eine Datei, die die App laut
+  Stand für ein sonst unverändertes Objekt geschrieben hat, schreibt „In Ordner schreiben“ bzw.
+  der Abgleich sie zurück, statt das Objekt abzulehnen.
+
+### Neu — `OrdnerAbgleichViewKit`
+
+- Zeilen, die bei den gewählten Entscheidungen nicht übernommen würden, tragen den Hinweis
+  „Wird nicht übernommen, solange …“ (`ordnerAbgleich.vorschau.zeile.nichtUebernommen`), er
+  folgt jeder Änderung von Auswahl und Entscheidung; „Anwenden (n)“ und die Erklärung zählen
+  sie nicht. Status „Datei wiederhergestellt“ mit Kurzfassung „fehlt im Ordner: …“.
+
+### Geändert
+
+- `wendeAn` überspringt ausgewählte Zeilen nur noch, wenn die Vorschau das vorhergesagt hat
+  (gleicher Grund). Findet die Verweisprüfung beim Einlesen etwas, das der Plan nicht kannte,
+  heißt das „Plan veraltet“ (R5). Überspringt die Domäne selbst Zeilen, nennt das Ergebnis sie
+  zusätzlich in einem Hinweis.
+- Der Grund für eine Zeile, die an einer nicht ausgewählten neuen hängt, lautet jetzt „Wird
+  nicht übernommen, solange <Art> „<Titel>“ nicht übernommen wird (<Stelle>).“
+
 ## 0.3.0 — 2026-12-22
 
 K12 (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`): Befunde der zweiten Sichtprüfung im

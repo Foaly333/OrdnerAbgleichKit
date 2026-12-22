@@ -223,6 +223,15 @@ struct OrdnerVorschauZeile: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("ordnerAbgleich.vorschau.zeile.gesperrt")
             }
+            // R17: bei den aktuell gewählten Entscheidungen nicht übernehmbar.
+            if let grund = viewModel.nichtUebernommenHinweis(zeile.kennung) {
+                Label(grund, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .padding(.leading, 32)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ordnerAbgleich.vorschau.zeile.nichtUebernommen")
+            }
         }
         .opacity(ausgewaehlt == false ? 0.6 : 1)
     }

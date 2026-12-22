@@ -136,6 +136,7 @@ nonisolated enum OrdnerVorschauText {
         case .hinaus(.neu): "neu in der App"
         case .hinaus(.geaendert): "in der App geändert"
         case .hinaus(.umbenennen): "Name wird zurückgesetzt"
+        case .hinaus(.wiederherstellen): "Datei wiederhergestellt"
         case .konflikt: "Konflikt"
         case .aussenGeloescht(let appGeaendert): appGeaendert ? "außen gelöscht, in der App geändert" : "außen gelöscht"
         case .inAppGeloescht(let ordnerGeaendert): ordnerGeaendert ? "in der App gelöscht, außen geändert" : "in der App gelöscht"

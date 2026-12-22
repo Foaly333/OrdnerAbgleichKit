@@ -136,12 +136,16 @@ final class TestDomaene: OrdnerAbgleichDomaene {
     /// nicht deuten kann): Eine Notiz, deren „siehe“ auf keine im selben Dateibestand
     /// lesbare Notiz zeigt, lehnt schon der Leser ab — nicht erst die Verweisprüfung des Kits.
     nonisolated let strengeVerweise: Bool
+    /// „siehe“ als weicher Verweis (R9, K13): Fehlt das Ziel nach dem Anwenden, lässt
+    /// `wendeAn` den Verweis fallen, statt dass das Kit die Notiz überspringt.
+    nonisolated let weicheVerweise: Bool
 
     init(_ zustand: TestZustand = TestZustand(), konfiguration: OrdnerAbgleichKonfiguration = .init(grosseDateiAb: 64),
-         strengeVerweise: Bool = false) {
+         strengeVerweise: Bool = false, weicheVerweise: Bool = false) {
         self.zustand = zustand
         self.konfiguration = konfiguration
         self.strengeVerweise = strengeVerweise
+        self.weicheVerweise = weicheVerweise
     }
 
     nonisolated func darstellung(_ art: OrdnerArt) -> OrdnerArtDarstellung {
@@ -353,7 +357,9 @@ final class TestDomaene: OrdnerAbgleichDomaene {
 
     nonisolated func verweise(_ objekt: OrdnerObjekt<TestDokument>) -> [OrdnerVerweisAngabe] {
         guard case .notiz(let notiz) = objekt.dokument else { return [] }
-        return notiz.siehe.map { OrdnerVerweisAngabe(ziel: OrdnerKennung($0.kennung), arten: [TestArt.notiz], stelle: "siehe") }
+        return notiz.siehe.map {
+            OrdnerVerweisAngabe(ziel: OrdnerKennung($0.kennung), arten: [TestArt.notiz], stelle: "siehe", weich: weicheVerweise)
+        }
     }
 
     // MARK: Herein
@@ -400,6 +406,13 @@ final class TestDomaene: OrdnerAbgleichDomaene {
                 for (andere, notiz) in neu.notizen where notiz.siehe.contains(where: weg.contains) {
                     neu.notizen[andere]?.siehe.removeAll { weg.contains($0) }
                 }
+            }
+        }
+        // Weiche Verweise: Was danach fehlt, fällt weg (die Domäne geht selbst damit um).
+        if weicheVerweise {
+            let vorhanden = Set(neu.notizen.keys)
+            for (kennung, notiz) in neu.notizen where notiz.siehe.contains(where: { !vorhanden.contains($0) }) {
+                neu.notizen[kennung]?.siehe.removeAll { !vorhanden.contains($0) }
             }
         }
         // Alles oder nichts: erst am Ende übernehmen.
