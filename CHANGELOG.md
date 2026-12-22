@@ -116,7 +116,29 @@ Rein additiv; bestehende Signaturen unverändert.
   „stimmen überein“ verworfen; sie trägt „Geprüft um …“.
 - Einzahl/Mehrzahl („Enthält 1 Objekt, das …“, „1 Datei … bleibt liegen“, Massenlösch-Warnung).
 
+### K11 — Folgewirkungen des Einlesens (2026-12-22)
+
+Keine Schnittstellenänderung.
+
+**Behoben — `OrdnerAbgleichCoreKit`**
+
+- Ein Objekt, das nach dem Anwenden weder im Abbild der App noch im Ordner steht (außen
+  gelöscht und „In der App löschen“, auch als Folgewirkung ohne eigene Entscheidung, etwa
+  Kinder einer gelöschten Mappe), ließ Dateien außerhalb seines Ordners liegen, die die App für
+  es geschrieben hatte (geteilte Bilder) — sie standen danach als „nicht zugeordnet“ im Plan.
+  Jetzt wandern sie in den Papierkorb, wenn kein Objekt sie mehr nennt und ihr Hash dem Stand
+  entspricht (Referenz R16, R4, R12).
+
+**Belegt (Referenz R16)** — Nach `wendeAn` schreibt das Kit für alle Objekte das frische Abbild
+hinaus, soweit sie nicht unangetastet bleiben (R2): auch Objekte, die erst durch das Anwenden
+in der App anders geworden sind (Verweise entfernt, Lesehilfen mit neuem Titel), lesbare wie
+abgelehnte Verweisende (R14). Außen geänderte, nicht eingelesene Fassungen bleiben unberührt.
+
 ### Tests
+
+- Neue Suite „Folgewirkungen K11: frisches Abbild nach dem Anwenden“ (6 Tests je Ordner und
+  Speicher-Ablage); die Testdomäne kennt `loeschenMitInhalt` (Mappe löscht ihre Notizen mit)
+  und entfernt bei `loeschenEntferntVerweise` auch Verweise auf mitgelöschte Notizen.
 
 - Neue Suite „Geteilte Dateien und Manifest-Zusatz“; die Testdomäne kennt inhaltsadressierte,
   von Notizen geteilte Bilder (`bilder/<hash>.bin`).

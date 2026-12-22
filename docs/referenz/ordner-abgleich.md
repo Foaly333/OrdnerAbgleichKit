@@ -160,6 +160,30 @@ Uhrzeit, Datum oder `null` läse (`00:00`, `12:30`, `1:30`, `yes`, `no`, `on`, `
 `1_000`, `0x1f`, `2026-12-22` …), in einfache Anführungszeichen
 (`OrdnerYAML.brauchtAnfuehrungszeichen(_:)`).
 
+**R16 · Folgewirkungen stehen im selben Lauf im Ordner.** Nach dem Einlesen und Löschen baut
+die Engine ein frisches Abbild und schreibt **jedes** Objekt hinaus, das nicht unangetastet
+bleibt (R2) — nicht nur die Zeilen des Plans. Was sich in der App erst durch das Anwenden
+geändert hat (Verweise auf Gelöschtes entfernt, Lesehilfen mit neuem Titel, Abschnitte eines
+gelöschten Eintrags weg), steht danach im Ordner, sofern dessen Fassung dem Stand entspricht;
+der Stand trägt die neuen Signaturen, ein zweiter Plan ist leer, soweit keine offenen Zeilen
+(unentschieden, abgewählt, abgelehnt) übrig sind. Außen Geändertes, das nicht eingelesen wurde,
+bleibt unberührt (R2, R4). Zwei Folgen im Einzelnen:
+
+- Eine ausgewählte Ordnerfassung, die auf ein Objekt verweist, das im selben Lauf gelöscht wird,
+  wird übersprungen (Grund: Verweis ins Leere, R9) und bleibt unangetastet. Die App hat ihre
+  eigene Fassung als Folgewirkung womöglich schon geändert; nach dem Korrigieren außen ist das
+  dann ein Konflikt.
+- Ein Objekt, das danach weder im Abbild noch im Ordner steht (außen gelöscht und in der App
+  gelöscht, auch als Folgewirkung ohne eigene Entscheidung), hinterlässt keine Dateien: Was die
+  App laut Stand für es geschrieben hat und außerhalb seines Ordners liegt (geteilte Bilder),
+  wandert in den Papierkorb, wenn kein Objekt es mehr nennt und der Hash dem Stand entspricht
+  (R4, R12). Abgelehnte Zeilen sind ausgenommen.
+
+Für die App heißt das: Verweise, die sie über gespeicherte Kennungen statt über Beziehungen hält
+und die nach einem Löschen ins Leere zeigen, schreibt sie so, dass ihr Leser sie nicht als
+Verweis meldet (z. B. als „verwaist“ markiert) — sonst würde die Datei beim nächsten Ändern
+abgelehnt.
+
 ## 3 So dockt eine App an
 
 ### 3.1 Paket einbinden

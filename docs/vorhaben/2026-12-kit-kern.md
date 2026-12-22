@@ -98,6 +98,10 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   neuen Objekten und als eigene Untergruppe, alle Gründe gesammelt, Meldung für unbekannte
   Kennung, Referenzzählung für „bleibt liegen“, Einzahl/Mehrzahl, YAML (Emoji, mehrdeutige
   Texte; R15), Einstieg ohne überholte Meldung, lesbare Differenz je Feld
+- [~] K11 · Folgewirkungen des Einlesens (Daily-Tracker S12, dort Log 2026-12-22): nach
+  `wendeAn` für alle Objekte das frische Abbild, Belege in der Testdomäne (lesbare Verweisende,
+  abgewählte, ausgewählte mit Verweis auf Gelöschtes, Lesehilfen, Cascade ohne Entscheidung);
+  Dateien beidseitig gelöschter Objekte außerhalb ihres Ordners in den Papierkorb (R16)
 
 ## 5 Abnahme
 
@@ -284,5 +288,41 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
     Testdomäne her (`strengeVerweise`, `loeschenEntferntVerweise`).
 - **Offen:** Im Daily-Tracker nachzuziehen (eigener YAML-Schreiber, eigener Leser,
   Differenz je Feld) und dort im Simulator zu prüfen (A5).
+
+### 2026-12-22 · K11 gebaut (Folgewirkungen des Einlesens)
+
+- **Absicht:** Im Daily-Tracker schlug `FolderSyncFindingsTests` „„In der App löschen“ schreibt
+  die Tage neu“ fehl (Tagesdatei nannte den gelöschten Eintrag noch). Feststellen, ob das Kit
+  nach `wendeAn` Folgewirkungen in der App nicht hinausschreibt.
+- **Prüfung:** Neue Suite „Folgewirkungen K11“ (`OrdnerFolgewirkungK11Tests`, je Ordner und
+  Speicher-Ablage): lesbare Verweisende an drei Stellen, „In der App löschen“, Stand trägt die
+  neuen Fassungen; ein abgewählter, außen geänderter Verweisender bleibt byte-gleich; ein
+  ausgewählter mit Verweis auf das Gelöschte wird übersprungen; Titel außen geändert →
+  Lesehilfen aller Verweisenden im selben Lauf; Bild des Gelöschten; Mappe gelöscht, Notizen per
+  Cascade ohne eigene Entscheidung, danach Ordner = Abbild. `xcb -scheme
+  OrdnerAbgleichKit-Package -destination 'platform=macOS' test` → CoreKit 81 Tests in 13
+  Suiten, ViewKit 27 Tests in 3 Suiten grün; iOS-Simulator-Build grün.
+- **Ergebnis:**
+  - *Kit schreibt Folgewirkungen richtig hinaus:* `OrdnerHinausPlaner.plane` nimmt jedes Objekt
+    des neuen Abbilds, dessen Plan-Zeile nicht geschützt ist (`unveraendert`, `hinaus` …); der
+    Schreiber überschreibt, wo der Ordner dem Gelesenen entspricht. Lesbare Verweisende
+    (Leser lehnt nicht ab) waren schon richtig; die drei Fälle mit Lesehilfen bzw. Verweisen
+    sind grün ohne Codeänderung. Ursache des App-Fehlschlags liegt in der App (dort S12): Die
+    Tagesdatei nannte den gelöschten Eintrag als **verwaisten Verweis-Wert** eines anderen
+    Abschnitts (BW7) — gewollt; die Erwartung des Tests war zu grob.
+  - *Gefundene Lücke (rot belegt, dann behoben):* Dateien außerhalb des Objektordners (geteilte
+    Bilder) eines beidseitig gelöschten Objekts blieben liegen und standen als „nicht
+    zugeordnet“ im Plan; die zwei Tests dazu waren mit dem Stand von 44e71f9 rot. Neu am Ende
+    der Objektschleife in `OrdnerHinausPlaner.plane`: Plan-Zeilen ohne Objekt im neuen Abbild,
+    im Ordner und unter den abgelehnten Objekten, mit Stand-Eintrag → Dateien des Stands mit
+    gleichem Hash, die keiner nennt und nicht geschützt sind, in den Papierkorb.
+  - *Festgehalten, nicht geändert:* Eine ausgewählte Ordnerfassung, die auf ein im selben Lauf
+    gelöschtes Objekt verweist, wird übersprungen (Engine `liesEin`: Zu Löschendes gilt als
+    unbekannt). Danach ist sie abgelehnt (Verweis ins Leere); korrigiert außen ist sie ein
+    Konflikt, weil die App den Verweis als Folgewirkung schon entfernt hat.
+- **Änderung:** `Sources/OrdnerAbgleichCoreKit/Hinaus/OrdnerHinausPlaner.swift`; Testdomäne
+  `loeschenMitInhalt`, `loeschenEntferntVerweise` auch für mitgelöschte Notizen; Referenz R16;
+  CHANGELOG (keine Schnittstellenänderung).
+- **Offen:** Im Daily-Tracker die zugehörigen Tests (S12) laufen lassen und im Simulator prüfen.
 
 ## 7 Abschluss

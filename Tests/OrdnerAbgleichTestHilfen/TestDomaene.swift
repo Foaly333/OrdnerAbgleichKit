@@ -127,6 +127,9 @@ final class TestDomaene: OrdnerAbgleichDomaene {
     /// Wie eine App mit Folgewirkung: Wird eine Notiz gelöscht, entfernt die App die
     /// Verweise anderer Notizen auf sie (diese ändern sich in der App mit).
     var loeschenEntferntVerweise = false
+    /// Wie eine App mit Cascade: Wird eine Mappe gelöscht, gehen ihre Notizen mit — auch
+    /// solche, zu denen keine eigene Entscheidung vorliegt.
+    var loeschenMitInhalt = false
     nonisolated let konfiguration: OrdnerAbgleichKonfiguration
     nonisolated let ladeZaehler = LadeZaehler()
     /// Wie ein Leser, der Verweise selbst auflöst (z. B. weil er ohne das Ziel den Inhalt
@@ -386,9 +389,16 @@ final class TestDomaene: OrdnerAbgleichDomaene {
             neu.notizen.removeValue(forKey: kennung)
             neu.schlagworte.removeValue(forKey: kennung)
             bericht.geloescht.insert(zeile.app.kennung)
+            var weg: Set<String> = [kennung]
+            if loeschenMitInhalt {
+                for (andere, notiz) in neu.notizen where notiz.mappe == kennung {
+                    neu.notizen.removeValue(forKey: andere)
+                    weg.insert(andere)
+                }
+            }
             if loeschenEntferntVerweise {
-                for (andere, notiz) in neu.notizen where notiz.siehe.contains(kennung) {
-                    neu.notizen[andere]?.siehe.removeAll { $0 == kennung }
+                for (andere, notiz) in neu.notizen where notiz.siehe.contains(where: weg.contains) {
+                    neu.notizen[andere]?.siehe.removeAll { weg.contains($0) }
                 }
             }
         }

@@ -211,6 +211,24 @@ nonisolated enum OrdnerHinausPlaner {
             }
         }
 
+        // Beidseitig weg (R16): Ein Objekt des Plans, das weder das neue Abbild noch der
+        // Ordner mehr kennt — etwa außen gelöscht und in der App gelöscht, auch als
+        // Folgewirkung ohne eigene Entscheidung —, hinterlässt Dateien, die die App für es
+        // geschrieben hat und die außerhalb seines Ordners liegen (geteilte Bilder). Sie
+        // wandern in den Papierkorb, wenn keiner sie mehr nennt und ihr Hash dem Stand
+        // entspricht (R4, R12).
+        for zeile in plan.zeilen {
+            let k = zeile.kennung
+            if case .abgelehnt = zeile.einordnung { continue }
+            guard neu.objekte[appKennung[k] ?? k] == nil, rechnung.ordner.objekte[k] == nil,
+                  rechnung.ordner.abgelehnteObjekte[k] == nil,
+                  rechnung.ordner.unveraendert[k] == nil, let eintrag = stand?[k] else { continue }
+            for (pfad, hash) in eintrag.dateien where darfEntfernen(pfad) {
+                guard let vorhanden = gelesenNachSchluessel[schluessel(pfad)], vorhanden.hash == hash else { continue }
+                auftrag.entfernen[vorhanden.pfad] = hash
+            }
+        }
+
         // Dateien ohne eigenes Objekt (Manifest, .gitignore …). Abgelehntes im Abbild
         // wird nie geschrieben.
         let abgelehnteBereiche = neu.abgelehnt.map(\.bereich)
