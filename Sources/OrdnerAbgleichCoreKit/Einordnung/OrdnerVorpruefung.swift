@@ -37,23 +37,23 @@ nonisolated enum OrdnerVorpruefung {
 
     /// Arbeitet die Ablehnungen der App in die Rechnung ein. Kennungen ohne passende
     /// Zeile werden übergangen.
-    static func wende<D: OrdnerAbgleichDomaene>(_ gruende: [OrdnerKennung: String],
+    static func wende<D: OrdnerAbgleichDomaene>(_ gruende: [OrdnerKennung: OrdnerVorabGrund],
                                                 auf rechnung: OrdnerRechnung<D.Dokument>,
                                                 domaene: D) -> OrdnerRechnung<D.Dokument> {
         var ergebnis = rechnung
-        var herein: [OrdnerKennung: String] = [:]
-        var zusatz: [OrdnerKennung: String] = [:]
+        var herein: [OrdnerKennung: OrdnerVorabGrund] = [:]
+        var zusatz: [OrdnerKennung: OrdnerVorabGrund] = [:]
         var sperren: [OrdnerKennung: String] = [:]
         for zeile in rechnung.plan.zeilen {
             guard let roh = gruende[zeile.kennung] else { continue }
-            let grund = text(roh)
+            let grund = text(roh.grund)
             switch zeile.einordnung {
-            case .herein: herein[zeile.kennung] = grund
+            case .herein: herein[zeile.kennung] = OrdnerVorabGrund(grund, folgeVon: roh.folgeVon)
             case .konflikt, .inAppGeloescht: sperren[zeile.kennung] = grund
             case .aussenGeloescht where rechnung.plan.darstellung(zeile.art).istBestandsobjekt:
                 sperren[zeile.kennung] = grund
             case .abgelehnt where rechnung.ordner.abgelehnteObjekte[zeile.kennung] != nil:
-                zusatz[zeile.kennung] = grund
+                zusatz[zeile.kennung] = OrdnerVorabGrund(grund, folgeVon: roh.folgeVon)
             default: break
             }
         }
@@ -61,14 +61,19 @@ nonisolated enum OrdnerVorpruefung {
 
         if !herein.isEmpty || !zusatz.isEmpty {
             var ordner = rechnung.ordner
-            // Weiterer eigener Grund an einer schon abgelehnten Zeile: anhängen; eine
-            // Folge-Ablehnung wird damit ursächlich.
+            // Weiterer Grund an einer schon abgelehnten Zeile: anhängen. Ein eigener Grund
+            // macht eine Folge-Ablehnung ursächlich; ein weiterer Folge-Grund ergänzt nur
+            // die Ursachen.
             var ergaenzt = Set<OrdnerKennung>()
             for index in ordner.abgelehnt.indices {
                 guard let kennung = ordner.abgelehnt[index].kennung, let grund = zusatz[kennung],
                       ergaenzt.insert(kennung).inserted else { continue }
-                ordner.abgelehnt[index].grund += " " + grund
-                ordner.abgelehnt[index].folgeVon = []
+                ordner.abgelehnt[index].grund += " " + grund.grund
+                if grund.folgeVon.isEmpty {
+                    ordner.abgelehnt[index].folgeVon = []
+                } else if !ordner.abgelehnt[index].folgeVon.isEmpty {
+                    ordner.abgelehnt[index].folgeVon = Array(Set(ordner.abgelehnt[index].folgeVon).union(grund.folgeVon)).sorted()
+                }
             }
             if !herein.isEmpty {
                 // Wie eine Ablehnung des Kits: aus dem Ordner nach `abgelehnt`, Fixpunkt über

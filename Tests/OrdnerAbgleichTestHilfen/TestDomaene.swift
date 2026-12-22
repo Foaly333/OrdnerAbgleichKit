@@ -415,6 +415,20 @@ final class TestDomaene: OrdnerAbgleichDomaene {
     /// Eine Mappe, an der in der App noch Notizen hängen, darf nicht gelöscht werden.
     var mappenMitNotizenSchuetzen = false
 
+    /// Zusätzliche Folge-Ablehnungen der Vorprüfung: Kennung → (Grund, Ursache) — für
+    /// `pruefeVorabMitFolgen` (K12). Gilt nur für Zeilen, die eingelesen würden.
+    var vorabFolgen: [String: (grund: String, folgeVon: String)] = [:]
+
+    /// Wie `pruefeVorab`, dazu `vorabFolgen` als Folge-Ablehnungen (K12).
+    func pruefeVorabMitFolgen(_ auftrag: OrdnerVorpruefAuftrag<TestDokument>) async -> [OrdnerKennung: OrdnerVorabGrund] {
+        var gruende = await pruefeVorab(auftrag).mapValues { OrdnerVorabGrund($0) }
+        for zeile in auftrag.einlesen {
+            guard let folge = vorabFolgen[zeile.zeile.kennung.text] else { continue }
+            gruende[zeile.zeile.kennung] = OrdnerVorabGrund(folge.grund, folgeVon: [OrdnerKennung(folge.folgeVon)])
+        }
+        return gruende
+    }
+
     /// Regeln, die den Bestand brauchen. Ohne gesetzte Regel lehnt sie nichts ab.
     func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<TestDokument>) async -> [OrdnerKennung: String] {
         var gruende: [OrdnerKennung: String] = [:]

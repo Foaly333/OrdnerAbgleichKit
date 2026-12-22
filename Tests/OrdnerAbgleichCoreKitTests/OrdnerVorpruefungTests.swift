@@ -192,6 +192,40 @@ struct OrdnerVorpruefungTests {
     }
 }
 
+extension OrdnerVorpruefungTests {
+
+    @Test("K12: Vorprüfung mit Ursache — die Zeile steht als Folge-Ablehnung, die Ursache nicht",
+          arguments: AblageArt.allCases)
+    func vorabFolge(art: AblageArt) async throws {
+        let u = try await umgebung(art)
+        defer { u.aufraeumen() }
+        u.domaene.gesperrteMappen = [K.mappeB]
+        u.domaene.vorabFolgen = [Self.neuFrei: ("Hängt an „Gesperrt“.", Self.neuGesperrt)]
+        try u.schreibe("mappen/Beta/Gesperrt.notiz/notiz.yaml", notiz(Self.neuGesperrt, "Gesperrt"))
+        try u.schreibe("ohne-mappe/Frei.notiz/notiz.yaml", notiz(Self.neuFrei, "Frei"))
+
+        let plan = try await u.plane()
+        let ursache = try #require(plan.zeile(OrdnerKennung(Self.neuGesperrt)))
+        let folge = try #require(plan.zeile(OrdnerKennung(Self.neuFrei)))
+        #expect(!ursache.istFolgeAblehnung)
+        #expect(folge.istFolgeAblehnung)
+        #expect(folge.folgeVon == [OrdnerKennung(Self.neuGesperrt)])
+        #expect(plan.standardAuswahl.isEmpty)
+    }
+
+    @Test("K12: Dativ der Mehrzahl („in 18 Tagen“, „2 Einträgen“, „3 Fotos“)")
+    func dativ() {
+        #expect(OrdnerArtDarstellung.dativ("Tage") == "Tagen")
+        #expect(OrdnerArtDarstellung.dativ("Einträge") == "Einträgen")
+        #expect(OrdnerArtDarstellung.dativ("Routinen") == "Routinen")
+        #expect(OrdnerArtDarstellung.dativ("Fotos") == "Fotos")
+        #expect(OrdnerArtDarstellung.dativ("Ziele") == "Zielen")
+        let eigen = OrdnerArtDarstellung(bezeichnung: "Stichwort", mehrzahl: "Stichwörter", symbol: "tag", rang: 1,
+                                         mehrzahlDativ: "Stichwörtern")
+        #expect(eigen.mehrzahlDativ == "Stichwörtern")
+    }
+}
+
 /// Reicht alles an die Testdomäne durch — außer `pruefeVorab`: Hier greift die
 /// Standard-Implementierung des Protokolls.
 @MainActor

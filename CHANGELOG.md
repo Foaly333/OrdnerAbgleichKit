@@ -3,6 +3,41 @@
 Solange das Paket `0.x` ist, heißt ein neuer **Minor**-Stand „Schnittstelle geändert“,
 ein **Patch** „nur Fehlerbehebung“.
 
+## 0.3.0 — 2026-12-22
+
+K12 (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`): Befunde der zweiten Sichtprüfung im
+Daily-Tracker — Laufzeit, Folge-Ablehnungen der Vorprüfung, Dativ. Rein additiv; bestehende
+Signaturen unverändert.
+
+### Neu — `OrdnerAbgleichCoreKit`
+
+- **Zeitmessung je Phase:** `OrdnerAbgleichEngine.messung: OrdnerMessMelder?` (Standard `nil`)
+  meldet jede Phase von `plane`, `schreibe` und `wendeAn` (`abbild`, `ordnerLesen`,
+  `lies.app`, `lies.ordner`, `signatur.*`, `verweise`, `einordnen`, `vorpruefung`, `einlesen`,
+  `hinausPlanen`, `schreiben`, `stand`; beim Anwenden mit Präfix `anwenden.` bzw. `nachher.`).
+  Dazu `OrdnerMesswert` (`phase`, `dauer`, `sekunden`), `OrdnerMessMelder`
+  (`@Sendable (OrdnerMesswert) -> Void`), `OrdnerMessSammler` (sammelt threadsicher,
+  `summeJePhase`, `bericht`, `leere()`) und `OrdnerMessen.miss(_:_:_:)` (sync/async) für
+  eigene Schritte der App. Jede Phase ist zugleich ein Signpost-Intervall „Phase“
+  (Subsystem `OrdnerAbgleichKit`, Kategorie `Phasen`) für Instruments.
+- **`OrdnerAbgleichDomaene.pruefeVorabMitFolgen(_:)`** (optional, Standard: `pruefeVorab`
+  ohne Ursachen) und **`OrdnerVorabGrund`** (`grund`, `folgeVon`): Ablehnungen der
+  Vorprüfung, die nur an einer anderen hängen, stehen mit Ursache in der Untergruppe
+  „Als Folge abgelehnt“ (R13, R14). Eine Folge-Ablehnung macht eine bereits ursächlich
+  abgelehnte Zeile nicht zur Folge.
+- **`OrdnerArtDarstellung.mehrzahlDativ`** (neuer letzter Parameter `mehrzahlDativ:` im
+  Initialisierer, Standard: aus `mehrzahl` abgeleitet, `OrdnerArtDarstellung.dativ(_:)`):
+  „Verwendet in 18 Tagen“, „5 Einträgen und 2 Zielen“.
+
+### Behoben
+
+- **Laufzeit:** `OrdnerYAML.serialisiere` prüfte jeden Skalar mit sechs zur Laufzeit gebauten
+  regulären Ausdrücken (≈ 0,5 ms je Wert); bei rund 360 Objekten kostete jedes Abbild mehrere
+  Sekunden, beim Anwenden dreimal. Jetzt Vorfilter über das erste Zeichen und vorab übersetzte
+  Ausdrücke, Ergebnis unverändert (R15). Testdomäne mit 5.000 Notizen: Planen 51,5 s → 15,7 s,
+  Anwenden 83,4 s → 28,7 s (Phase `abbild` 31,5 s → 2,2 s).
+- „n von m Objekten“ in der Bestätigung (statt „Objekte“).
+
 ## 0.2.0 — 2026-12-21
 
 Vorschau-UI (Vorhaben `docs/vorhaben/2026-12-kit-kern.md`, K6). Einbetten:

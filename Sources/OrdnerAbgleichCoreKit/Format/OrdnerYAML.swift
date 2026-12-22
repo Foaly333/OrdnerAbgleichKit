@@ -120,23 +120,42 @@ public nonisolated enum OrdnerYAML {
     /// Uhrzeiten (`1:30`, `00:00`, `12:30:15`), Datum und Zeitpunkt, `<<` und `=`.
     public static func brauchtAnfuehrungszeichen(_ text: String) -> Bool {
         if text.isEmpty { return true }
-        if text.wholeMatch(of: #/~|null|Null|NULL|<<|=/#) != nil { return true }
-        if text.wholeMatch(of: #/y|Y|yes|Yes|YES|n|N|no|No|NO|true|True|TRUE|false|False|FALSE|on|On|ON|off|Off|OFF/#) != nil {
-            return true
-        }
-        // Ganzzahlen (dezimal, binär, oktal, hexadezimal, mit Unterstrichen).
-        if text.wholeMatch(of: #/[-+]?(0b[01_]+|0o?[0-7_]+|0x[0-9a-fA-F_]+|[0-9][0-9_]*)/#) != nil { return true }
-        // Sexagesimal und Uhrzeiten, auch mit Nachkommastellen.
-        if text.wholeMatch(of: #/[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?/#) != nil { return true }
-        // Gleitkommazahlen.
-        if text.wholeMatch(of: #/[-+]?([0-9][0-9_]*)?\.[0-9_]*([eE][-+]?[0-9]+)?/#) != nil, text.contains(where: \.isNumber) {
-            return true
-        }
-        if text.wholeMatch(of: #/[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+/#) != nil { return true }
-        if text.wholeMatch(of: #/[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)/#) != nil { return true }
-        // Datum und Zeitpunkt.
-        if text.wholeMatch(of: #/[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(([Tt]|[ \t]+).*)?/#) != nil { return true }
+        if mehrdeutigeWoerter.contains(text) { return true }
+        // Alle übrigen Formen (Zahl, Uhrzeit, Datum, .inf, .nan) beginnen mit Ziffer,
+        // Vorzeichen oder Punkt — alles andere ist ohne Regex entschieden (K12: die
+        // Regex-Prüfung je Skalar kostete rund 0,5 ms und machte das Abbild 10× langsamer).
+        guard let erstes = text.utf8.first, zahlAnfang.contains(erstes) else { return false }
+        let r = MehrdeutigRegex.self
+        if text.wholeMatch(of: r.ganzzahl) != nil { return true }
+        if text.wholeMatch(of: r.sexagesimal) != nil { return true }
+        if text.wholeMatch(of: r.gleitkomma) != nil, text.contains(where: \.isNumber) { return true }
+        if text.wholeMatch(of: r.exponent) != nil { return true }
+        if text.wholeMatch(of: r.sonderzahl) != nil { return true }
+        if text.wholeMatch(of: r.datum) != nil { return true }
         return false
+    }
+
+    /// Wörter, die ein YAML-1.1- oder -1.2-Leser nicht als Text liest.
+    private static let mehrdeutigeWoerter: Set<String> = [
+        "~", "null", "Null", "NULL", "<<", "=",
+        "y", "Y", "yes", "Yes", "YES", "n", "N", "no", "No", "NO",
+        "true", "True", "TRUE", "false", "False", "FALSE", "on", "On", "ON", "off", "Off", "OFF",
+    ]
+
+    /// Erste Bytes, mit denen eine Zahl, Uhrzeit oder ein Datum beginnen kann.
+    private static let zahlAnfang: Set<UInt8> = Set("+-.0123456789".utf8)
+
+    /// Einmal übersetzte Muster für Texte, die mit Ziffer, Vorzeichen oder Punkt beginnen.
+    private enum MehrdeutigRegex {
+        // Ganzzahlen (dezimal, binär, oktal, hexadezimal, mit Unterstrichen).
+        nonisolated(unsafe) static let ganzzahl = #/[-+]?(0b[01_]+|0o?[0-7_]+|0x[0-9a-fA-F_]+|[0-9][0-9_]*)/#
+        // Sexagesimal und Uhrzeiten, auch mit Nachkommastellen.
+        nonisolated(unsafe) static let sexagesimal = #/[-+]?[0-9][0-9_]*(:[0-5]?[0-9])+(\.[0-9_]*)?/#
+        nonisolated(unsafe) static let gleitkomma = #/[-+]?([0-9][0-9_]*)?\.[0-9_]*([eE][-+]?[0-9]+)?/#
+        nonisolated(unsafe) static let exponent = #/[-+]?[0-9][0-9_]*[eE][-+]?[0-9]+/#
+        nonisolated(unsafe) static let sonderzahl = #/[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)/#
+        // Datum und Zeitpunkt.
+        nonisolated(unsafe) static let datum = #/[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(([Tt]|[ \t]+).*)?/#
     }
 
     // MARK: Serialisieren
@@ -365,7 +384,7 @@ public nonisolated enum OrdnerYAML {
 
     // MARK: Nachbearbeitung der Ausgabe
 
-    private static var exponentZahl: Regex<(Substring, Substring?)> { #/^-?\d+(\.\d+)?e[+-]\d+$/# }
+    nonisolated(unsafe) private static let exponentZahl = #/^-?\d+(\.\d+)?e[+-]\d+$/#
 
     private static func gestalte(_ knoten: Node, tiefe: Int, fluss: [Set<String>]) -> Node {
         switch knoten {
@@ -386,7 +405,7 @@ public nonisolated enum OrdnerYAML {
                 sequenz.map { gestalte($0, tiefe: tiefe + 1, fluss: fluss) },
                 sequenz.tag, sequenz.style))
         case .scalar(let skalar):
-            if skalar.style == .plain, skalar.string.wholeMatch(of: exponentZahl) != nil,
+            if skalar.style == .plain, skalar.string.contains("e"), skalar.string.wholeMatch(of: exponentZahl) != nil,
                let zahl = Double(skalar.string) {
                 return .scalar(Node.Scalar(kurz(zahl), skalar.tag, .plain))
             }

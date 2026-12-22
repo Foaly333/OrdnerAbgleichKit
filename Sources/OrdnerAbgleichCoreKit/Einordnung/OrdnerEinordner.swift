@@ -238,8 +238,14 @@ nonisolated enum OrdnerLeser {
 
     /// Liest über den Leser der App, lehnt doppelte Kennungen ab und setzt die Signaturen.
     static func lies<D: OrdnerAbgleichDomaene>(_ dateien: [String: OrdnerDateiInhalt], seite: OrdnerSeite,
-                                               domaene: D) throws -> OrdnerLeseErgebnis<D.Dokument> {
-        let lesung = try domaene.lies(dateien, seite: seite)
+                                               domaene: D, messung: OrdnerMessMelder? = nil) throws -> OrdnerLeseErgebnis<D.Dokument> {
+        let name = seite == .app ? "app" : "ordner"
+        let lesung = try OrdnerMessen.miss("lies.\(name)", messung) { try domaene.lies(dateien, seite: seite) }
+        return OrdnerMessen.miss("signatur.\(name)", messung) { pruefeUndVersehe(lesung, domaene: domaene) }
+    }
+
+    private static func pruefeUndVersehe<D: OrdnerAbgleichDomaene>(_ lesung: OrdnerLesung<D.Dokument>,
+                                                                   domaene: D) -> OrdnerLeseErgebnis<D.Dokument> {
         var ergebnis = OrdnerLeseErgebnis<D.Dokument>()
         ergebnis.abgelehnt = lesung.abgelehnt
         ergebnis.nichtZugeordnet = lesung.nichtZugeordnet.sorted()
@@ -298,7 +304,7 @@ nonisolated enum OrdnerVerweisPruefung {
     static func pruefe<D: OrdnerAbgleichDomaene>(_ ordner: OrdnerLeseErgebnis<D.Dokument>,
                                                  gegen app: OrdnerLeseErgebnis<D.Dokument>, domaene: D,
                                                  nichtGewaehlt: [OrdnerKennung: OrdnerObjekt<D.Dokument>] = [:],
-                                                 vorab: [OrdnerKennung: String] = [:])
+                                                 vorab: [OrdnerKennung: OrdnerVorabGrund] = [:])
         -> OrdnerLeseErgebnis<D.Dokument> {
         var ergebnis = ordner
         var bestandArt: [OrdnerKennung: OrdnerArt] = [:]
@@ -320,7 +326,12 @@ nonisolated enum OrdnerVerweisPruefung {
             }
         }
         for (kennung, grund) in vorab.sorted(by: { $0.key < $1.key }) where ergebnis.objekte[kennung] != nil {
-            gruende[kennung, default: Gruende()].eigene.append(grund)
+            if grund.folgeVon.isEmpty {
+                gruende[kennung, default: Gruende()].eigene.append(grund.grund)
+            } else {
+                gruende[kennung, default: Gruende()].folge.append(grund.grund)
+                gruende[kennung, default: Gruende()].folgeVon.formUnion(grund.folgeVon)
+            }
         }
         lehneAb(gruende, in: &ergebnis)
 
@@ -443,14 +454,21 @@ nonisolated enum OrdnerRechner {
     /// Manifest prüfen, beide Seiten lesen, Verweise prüfen, einordnen.
     static func rechne<D: OrdnerAbgleichDomaene>(domaene: D, abbild: OrdnerAbbild,
                                                  ordnerDateien: [String: OrdnerDateiInhalt],
-                                                 stand: OrdnerAbgleichStand?) throws -> OrdnerRechnung<D.Dokument> {
+                                                 stand: OrdnerAbgleichStand?,
+                                                 messung: OrdnerMessMelder? = nil) throws -> OrdnerRechnung<D.Dokument> {
         let konfiguration = domaene.konfiguration
         var hinweise = try OrdnerManifest.pruefe(ordnerDateien, konfiguration: konfiguration)
-        let app = try OrdnerLeser.lies(OrdnerManifest.ohne(abbild.dateien, konfiguration), seite: .app, domaene: domaene)
-        let gelesen = try OrdnerLeser.lies(OrdnerManifest.ohne(ordnerDateien, konfiguration), seite: .ordner, domaene: domaene)
-        var ordner = OrdnerVerweisPruefung.pruefe(gelesen, gegen: app, domaene: domaene)
-        OrdnerUnveraendertPruefung.trenne(&ordner, app: app, stand: stand, ordnerDateien: ordnerDateien)
-        let zeilen = OrdnerEinordner.ordne(app: app, ordner: ordner, stand: stand, domaene: domaene)
+        let app = try OrdnerLeser.lies(OrdnerManifest.ohne(abbild.dateien, konfiguration), seite: .app, domaene: domaene,
+                                       messung: messung)
+        let gelesen = try OrdnerLeser.lies(OrdnerManifest.ohne(ordnerDateien, konfiguration), seite: .ordner, domaene: domaene,
+                                           messung: messung)
+        var ordner = OrdnerMessen.miss("verweise", messung) { OrdnerVerweisPruefung.pruefe(gelesen, gegen: app, domaene: domaene) }
+        OrdnerMessen.miss("unveraendert", messung) {
+            OrdnerUnveraendertPruefung.trenne(&ordner, app: app, stand: stand, ordnerDateien: ordnerDateien)
+        }
+        let zeilen = OrdnerMessen.miss("einordnen", messung) {
+            OrdnerEinordner.ordne(app: app, ordner: ordner, stand: stand, domaene: domaene)
+        }
         var arten: [OrdnerArt: OrdnerArtDarstellung] = [:]
         for art in Set(zeilen.map(\.art)) { arten[art] = domaene.darstellung(art) }
         hinweise += abbild.hinweise

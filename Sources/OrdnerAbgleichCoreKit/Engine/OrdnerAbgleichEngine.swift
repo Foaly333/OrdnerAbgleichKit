@@ -25,6 +25,18 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
     private let standStore: any OrdnerAbgleichStandStoreProtocol
     private let jetzt: () -> Date
 
+    /// Empfängt die Dauer jeder Phase (Abbild, Lesen, Signaturen, Verweise, Einordnen,
+    /// Vorprüfung, Einlesen, Hinausschreiben, Stand) — für Messroutinen. Phasen beim
+    /// Anwenden tragen das Präfix `anwenden.` (neu rechnen) bzw. `nachher.` (nach dem
+    /// Einlesen). Signposts schreibt die Engine auch ohne Melder.
+    public var messung: OrdnerMessMelder?
+
+    /// Melder mit Präfix vor jedem Phasennamen.
+    private func messung(praefix: String) -> OrdnerMessMelder? {
+        guard let messung else { return nil }
+        return { messung(OrdnerMesswert(phase: praefix + $0.phase, dauer: $0.dauer)) }
+    }
+
     /// - Parameters:
     ///   - domaene: die Andockstelle der App.
     ///   - standStore: Ablage der Stände; Standard `Application Support/OrdnerAbgleich`.
@@ -62,18 +74,20 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
 
     /// Ordnet je Objekt ein, was ein Abgleich täte — ohne etwas zu schreiben.
     public func plane(in ablage: some OrdnerAblage, fortschritt: OrdnerFortschrittMelder? = nil) async throws -> OrdnerAbgleichPlan {
-        try await rechne(ablage, fortschritt: fortschritt).plan
+        try await rechne(ablage, fortschritt: fortschritt, messung: messung).plan
     }
 
     /// Abbild bauen (MainActor), Stand laden, Ordner lesen und einordnen (abseits des
     /// MainActors), Neubeginn erkennen, Hinweise sammeln.
-    private func rechne(_ ablage: some OrdnerAblage, fortschritt: OrdnerFortschrittMelder?) async throws
+    private func rechne(_ ablage: some OrdnerAblage, fortschritt: OrdnerFortschrittMelder?,
+                        messung: OrdnerMessMelder?) async throws
         -> OrdnerRechnung<Domaene.Dokument> {
         fortschritt?(OrdnerFortschritt(abschnitt: .bestand))
-        let abbild = try await baueAbbild()
+        let abbild = try await OrdnerMessen.miss("abbild", messung) { try await baueAbbild() }
         fortschritt?(OrdnerFortschritt(abschnitt: .ordner))
-        let geladen = standStore.lade(fuer: ablage.standSchluessel)
-        var rechnung = try await Self.rechneNebenlaeufig(domaene: domaene, abbild: abbild, ablage: ablage, stand: geladen.stand)
+        let geladen = OrdnerMessen.miss("standLaden", messung) { standStore.lade(fuer: ablage.standSchluessel) }
+        var rechnung = try await Self.rechneNebenlaeufig(domaene: domaene, abbild: abbild, ablage: ablage, stand: geladen.stand,
+                                                         messung: messung)
         let darstellung = domaene
 
         // Ein geleerter Ordner ist ein Neubeginn, keine Massenlöschung.
@@ -82,13 +96,14 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
            OrdnerNeubeginn.istNeubeginn(ordner: rechnung.ordner, stand: alt,
                                         istBestandsobjekt: { darstellung.darstellung($0).istBestandsobjekt }) {
             rechnung = try await Self.rechneNebenlaeufig(domaene: domaene, abbild: abbild,
-                                                         ordnerDateien: rechnung.ordnerDateien, stand: nil)
+                                                         ordnerDateien: rechnung.ordnerDateien, stand: nil,
+                                                         messung: messung)
             rechnung.standVerworfen = alt.zeitpunkt
             vorn.append(OrdnerNeubeginn.hinweis(standVom: alt.zeitpunkt))
         }
         // Vorprüfung der App gegen ihren Bestand (R13) — auch beim Anwenden: Weicht sie
         // von der Vorschau ab, ist der Plan veraltet (R5).
-        rechnung = await vorpruefe(rechnung)
+        rechnung = await vorpruefe(rechnung, messung: messung)
         rechnung.plan.standVerworfen = rechnung.standVerworfen
         if let stand = rechnung.stand {
             let n = rechnung.plan.zeilen.count { if case .aussenGeloescht = $0.einordnung { true } else { false } }
@@ -109,7 +124,8 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
     }
 
     /// Fragt die App nach Ablehnungen gegen ihren Bestand und arbeitet sie in den Plan ein.
-    private func vorpruefe(_ rechnung: OrdnerRechnung<Domaene.Dokument>) async -> OrdnerRechnung<Domaene.Dokument> {
+    private func vorpruefe(_ rechnung: OrdnerRechnung<Domaene.Dokument>,
+                           messung: OrdnerMessMelder?) async -> OrdnerRechnung<Domaene.Dokument> {
         let kandidaten = OrdnerVorpruefung.kandidaten(rechnung)
         guard !kandidaten.einlesen.isEmpty || !kandidaten.loeschen.isEmpty else { return rechnung }
         let plan = rechnung.plan
@@ -126,16 +142,17 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
             .compactMap { objekt in plan.zeile(objekt.kennung).map { OrdnerLoeschZeile(zeile: $0, app: objekt) } }
         let auftrag = OrdnerVorpruefAuftrag(einlesen: einlesen, loeschen: Array(loeschen),
                                             app: rechnung.app.objekte, ordner: rechnung.ordner.objekte)
-        let gruende = await domaene.pruefeVorab(auftrag)
+        let gruende = await OrdnerMessen.miss("vorpruefung", messung) { await domaene.pruefeVorabMitFolgen(auftrag) }
         guard !gruende.isEmpty else { return rechnung }
-        return await Self.wendeVorpruefungAn(gruende, auf: rechnung, domaene: domaene)
+        return await Self.wendeVorpruefungAn(gruende, auf: rechnung, domaene: domaene, messung: messung)
     }
 
     @concurrent
-    private nonisolated static func wendeVorpruefungAn(_ gruende: [OrdnerKennung: String],
+    private nonisolated static func wendeVorpruefungAn(_ gruende: [OrdnerKennung: OrdnerVorabGrund],
                                                        auf rechnung: OrdnerRechnung<Domaene.Dokument>,
-                                                       domaene: Domaene) async -> OrdnerRechnung<Domaene.Dokument> {
-        OrdnerVorpruefung.wende(gruende, auf: rechnung, domaene: domaene)
+                                                       domaene: Domaene,
+                                                       messung: OrdnerMessMelder?) async -> OrdnerRechnung<Domaene.Dokument> {
+        OrdnerMessen.miss("vorpruefung.einarbeiten", messung) { OrdnerVorpruefung.wende(gruende, auf: rechnung, domaene: domaene) }
     }
 
     /// Das Abbild der App samt Manifest.
@@ -156,24 +173,30 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
 
     @concurrent
     private nonisolated static func rechneNebenlaeufig(domaene: Domaene, abbild: OrdnerAbbild, ablage: some OrdnerAblage,
-                                                       stand: OrdnerAbgleichStand?) async throws
+                                                       stand: OrdnerAbgleichStand?,
+                                                       messung: OrdnerMessMelder?) async throws
         -> OrdnerRechnung<Domaene.Dokument> {
-        let dateien = try ablage.liesBestand(domaene.konfiguration.leseRegeln)
-        return try OrdnerRechner.rechne(domaene: domaene, abbild: abbild, ordnerDateien: dateien, stand: stand)
+        let dateien = try OrdnerMessen.miss("ordnerLesen", messung) { try ablage.liesBestand(domaene.konfiguration.leseRegeln) }
+        return try OrdnerRechner.rechne(domaene: domaene, abbild: abbild, ordnerDateien: dateien, stand: stand,
+                                        messung: messung)
     }
 
     @concurrent
     private nonisolated static func rechneNebenlaeufig(domaene: Domaene, abbild: OrdnerAbbild,
                                                        ordnerDateien: [String: OrdnerDateiInhalt],
-                                                       stand: OrdnerAbgleichStand?) async throws
+                                                       stand: OrdnerAbgleichStand?,
+                                                       messung: OrdnerMessMelder?) async throws
         -> OrdnerRechnung<Domaene.Dokument> {
-        try OrdnerRechner.rechne(domaene: domaene, abbild: abbild, ordnerDateien: ordnerDateien, stand: stand)
+        try OrdnerRechner.rechne(domaene: domaene, abbild: abbild, ordnerDateien: ordnerDateien, stand: stand,
+                                 messung: messung)
     }
 
     @concurrent
-    private nonisolated static func liesNebenlaeufig(domaene: Domaene, abbild: OrdnerAbbild) async throws
+    private nonisolated static func liesNebenlaeufig(domaene: Domaene, abbild: OrdnerAbbild,
+                                                     messung: OrdnerMessMelder?) async throws
         -> OrdnerLeseErgebnis<Domaene.Dokument> {
-        try OrdnerLeser.lies(OrdnerManifest.ohne(abbild.dateien, domaene.konfiguration), seite: .app, domaene: domaene)
+        try OrdnerLeser.lies(OrdnerManifest.ohne(abbild.dateien, domaene.konfiguration), seite: .app, domaene: domaene,
+                             messung: messung)
     }
 
     // MARK: - Schreiben
@@ -182,10 +205,10 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
     /// Plan schützt: außen Geändertes, Konflikte, Löschungen, Abgelehntes.
     public func schreibe(in ablage: some OrdnerAblage, fortschritt: OrdnerFortschrittMelder? = nil) async throws
         -> OrdnerSchreibErgebnis {
-        let rechnung = try await rechne(ablage, fortschritt: fortschritt)
+        let rechnung = try await rechne(ablage, fortschritt: fortschritt, messung: messung)
         var ergebnis = try await schreibeHinaus(rechnung.abbild, gelesen: rechnung.app, rechnung: rechnung,
                                                eingelesen: OrdnerEinleseErgebnis(), ablage: ablage,
-                                               fortschritt: fortschritt)
+                                               fortschritt: fortschritt, messung: messung)
         ergebnis.hinweise = Self.vorhinweise(rechnung) + ergebnis.hinweise
         return ergebnis
     }
@@ -200,15 +223,20 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
     private func schreibeHinaus(_ abbild: OrdnerAbbild, gelesen: OrdnerLeseErgebnis<Domaene.Dokument>,
                                 rechnung: OrdnerRechnung<Domaene.Dokument>, eingelesen: OrdnerEinleseErgebnis,
                                 entscheide: OrdnerHinausEntscheide = .keine, ablage: some OrdnerAblage,
-                                fortschritt: OrdnerFortschrittMelder?) async throws -> OrdnerSchreibErgebnis {
+                                fortschritt: OrdnerFortschrittMelder?,
+                                messung: OrdnerMessMelder?) async throws -> OrdnerSchreibErgebnis {
         let darstellung = domaene
-        var auftrag = OrdnerHinausPlaner.plane(abbild: abbild, neu: gelesen, rechnung: rechnung, eingelesen: eingelesen,
-                                               entscheide: entscheide,
-                                               bezeichnung: { darstellung.darstellung($0).bezeichnung })
+        var auftrag = OrdnerMessen.miss("hinausPlanen", messung) {
+            OrdnerHinausPlaner.plane(abbild: abbild, neu: gelesen, rechnung: rechnung, eingelesen: eingelesen,
+                                     entscheide: entscheide,
+                                     bezeichnung: { darstellung.darstellung($0).bezeichnung })
+        }
         auftrag.papierkorb = konfiguration.papierkorbLauf(jetzt())
         auftrag.appVerwalteteOrdner = konfiguration.appVerwalteteOrdner
-        var ergebnis = try await Self.fuehreAusNebenlaeufig(auftrag, ablage: ablage, regeln: konfiguration.leseRegeln,
-                                                           fortschritt: fortschritt)
+        var ergebnis = try await OrdnerMessen.miss("schreiben", messung) {
+            try await Self.fuehreAusNebenlaeufig(auftrag, ablage: ablage, regeln: konfiguration.leseRegeln,
+                                                 fortschritt: fortschritt)
+        }
         // Nicht Geschriebenes blockiert sein Objekt: Es behält seinen Stand-Eintrag.
         if !ergebnis.nichtGeschrieben.isEmpty {
             let offen = Set(ergebnis.nichtGeschrieben.map(OrdnerNamen.vergleichsschluessel))
@@ -220,7 +248,9 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         }
         ergebnis.unangetastet = auftrag.geschuetzt.count
         ergebnis.unangetastetNachGrund = Self.unangetastetNachGrund(auftrag.geschuetzt, plan: rechnung.plan)
-        let standHinweise = try await schreibeStandFort(auftrag, neu: gelesen, rechnung: rechnung, ablage: ablage)
+        let standHinweise = try await OrdnerMessen.miss("stand", messung) {
+            try await schreibeStandFort(auftrag, neu: gelesen, rechnung: rechnung, ablage: ablage)
+        }
         ergebnis.hinweise = Self.hinausHinweise(rechnung.plan, auftrag: auftrag, ergebnis: ergebnis,
                                                 bezeichnung: { darstellung.darstellung($0).bezeichnung })
             + auftrag.hinweise + ergebnis.hinweise + standHinweise
@@ -339,7 +369,7 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
     public func wendeAn(plan gezeigt: OrdnerAbgleichPlan, auswahl: Set<OrdnerKennung>,
                         entscheidungen: OrdnerEntscheidungen = .keine, in ablage: some OrdnerAblage,
                         fortschritt: OrdnerFortschrittMelder? = nil) async throws -> OrdnerAnwendeErgebnis {
-        let rechnung = try await rechne(ablage, fortschritt: fortschritt)
+        let rechnung = try await rechne(ablage, fortschritt: fortschritt, messung: messung(praefix: "anwenden."))
         guard rechnung.plan.zeilen == gezeigt.zeilen else { throw OrdnerAbgleichFehler.planVeraltet }
         let plan = rechnung.plan
         let wahl = auswahl.filter { plan.zeile($0)?.istWaehlbar == true }
@@ -371,12 +401,15 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         // 1. Einlesen und Löschen in einer Transaktion der App.
         if !einzulesen.isEmpty || !zuLoeschen.isEmpty {
             fortschritt?(OrdnerFortschritt(abschnitt: .einlesen))
-            ergebnis.eingelesen = try await liesEin(einzulesen, loeschen: zuLoeschen, rechnung: rechnung)
+            ergebnis.eingelesen = try await OrdnerMessen.miss("einlesen", messung) {
+                try await liesEin(einzulesen, loeschen: zuLoeschen, rechnung: rechnung)
+            }
         }
 
         // 2. Abbild neu bauen, hinausschreiben, Stand fortschreiben.
-        let neuesAbbild = try await baueAbbild()
-        let gelesen = try await Self.liesNebenlaeufig(domaene: domaene, abbild: neuesAbbild)
+        let nachher = messung(praefix: "nachher.")
+        let neuesAbbild = try await OrdnerMessen.miss("abbild", nachher) { try await baueAbbild() }
+        let gelesen = try await Self.liesNebenlaeufig(domaene: domaene, abbild: neuesAbbild, messung: nachher)
         let entscheide = OrdnerHinausEntscheide(
             hinausErzwungen: entscheidungen.kennungen(.appBehalten, in: plan)
                 .union(entscheidungen.kennungen(.wiederHinausschreiben, in: plan)),
@@ -385,7 +418,7 @@ public final class OrdnerAbgleichEngine<Domaene: OrdnerAbgleichDomaene> {
         )
         ergebnis.hinaus = try await schreibeHinaus(neuesAbbild, gelesen: gelesen, rechnung: rechnung,
                                                    eingelesen: ergebnis.eingelesen, entscheide: entscheide,
-                                                   ablage: ablage, fortschritt: fortschritt)
+                                                   ablage: ablage, fortschritt: fortschritt, messung: nachher)
         ergebnis.hinweise = Self.vorhinweise(rechnung) + ergebnis.eingelesen.hinweise
         if let korb = ergebnis.hinaus.papierkorb {
             ergebnis.hinweise.append("\(OrdnerZahlwort.anzahl(ergebnis.inPapierkorb, "Datei liegt", "Dateien liegen")) jetzt im Papierkorb-Ordner „\(korb)“ des Abgleichsordners.")

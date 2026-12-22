@@ -105,10 +105,37 @@ public protocol OrdnerAbgleichDomaene: AnyObject, Sendable {
     /// - Returns: Kennung (der Zeile) → Grund in verständlichem Deutsch; leer, wenn nichts
     ///   abzulehnen ist. Standard: leer.
     func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String]
+
+    /// Wie `pruefeVorab(_:)`, zusätzlich mit der Angabe, ob ein Grund nur eine **Folge**
+    /// einer anderen Ablehnung ist (K12): Lehnt die App ein Objekt nur ab, weil sein
+    /// Elternobjekt oder ein Verweisziel abgelehnt ist, trägt `OrdnerVorabGrund.folgeVon`
+    /// diese Kennungen; die Vorschau zeigt die Zeile dann unter „Als Folge abgelehnt“.
+    /// Die Engine ruft nur diese Methode; Standard: `pruefeVorab(_:)` ohne Folgen.
+    func pruefeVorabMitFolgen(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: OrdnerVorabGrund]
+}
+
+/// Grund der Vorprüfung einer App (`pruefeVorabMitFolgen`, K12).
+public nonisolated struct OrdnerVorabGrund: Sendable, Equatable {
+    /// Grund in verständlichem Deutsch.
+    public var grund: String
+    /// Leer: eigener Grund. Sonst die Kennungen der abgelehnten Objekte, an denen diese
+    /// Ablehnung nur hängt.
+    public var folgeVon: [OrdnerKennung]
+
+    /// Legt einen Grund an; ohne `folgeVon` ein eigener.
+    public init(_ grund: String, folgeVon: [OrdnerKennung] = []) {
+        self.grund = grund
+        self.folgeVon = folgeVon
+    }
 }
 
 extension OrdnerAbgleichDomaene {
     public func pruefeVorab(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async -> [OrdnerKennung: String] { [:] }
+
+    public func pruefeVorabMitFolgen(_ auftrag: OrdnerVorpruefAuftrag<Dokument>) async
+        -> [OrdnerKennung: OrdnerVorabGrund] {
+        await pruefeVorab(auftrag).mapValues { OrdnerVorabGrund($0) }
+    }
 
     public nonisolated func verweise(_ objekt: OrdnerObjekt<Dokument>) -> [OrdnerVerweisAngabe] { [] }
 

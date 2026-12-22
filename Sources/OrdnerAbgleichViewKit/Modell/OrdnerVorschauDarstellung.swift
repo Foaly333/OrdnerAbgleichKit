@@ -260,6 +260,11 @@ nonisolated enum OrdnerVorschauText {
         anzahl(n, (darstellung.bezeichnung, darstellung.mehrzahl))
     }
 
+    /// Anzahl im Dativ nach „in“ („in 1 Tag“, „in 18 Tagen“).
+    static func anzahlDativ(_ n: Int, _ darstellung: OrdnerArtDarstellung) -> String {
+        anzahl(n, (darstellung.bezeichnung, darstellung.mehrzahlDativ))
+    }
+
     /// „a, b und c“.
     static func aufzaehlung(_ teile: [String]) -> String {
         guard teile.count > 1, let letzter = teile.last else { return teile.first ?? "" }

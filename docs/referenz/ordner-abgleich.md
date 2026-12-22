@@ -130,6 +130,10 @@ bleibt die Zeile unangetastet (R2). `wendeAn` rechnet den Plan samt Vorprüfung 
 App jetzt anders (der Bestand hat sich seit der Vorschau geändert), ist der Plan veraltet (R5).
 Die Vorprüfung bekommt auch abgelehnte neue oder geänderte Ordnerfassungen (`.abgelehnt`-Zeilen,
 deren Objekt der Leser lesen konnte), damit ihr Grund neben dem des Kits steht.
+Hängt eine Ablehnung nur an einer anderen (z. B. ein Eintrag an seiner abgelehnten
+Kategorie), liefert die App sie über `pruefeVorabMitFolgen(_:)` als
+`OrdnerVorabGrund(grund, folgeVon: [ursache])`; die Zeile steht dann als Folge-Ablehnung (R14,
+Untergruppe „Als Folge abgelehnt“). Eine eigene Ablehnung derselben Zeile hat Vorrang.
 
 **R14 · Nur was wirklich hereinkäme, wird geprüft.** Eine Ordnerfassung, die seit dem letzten
 Abgleich **unverändert** ist (alle Dateien des Objekts — Pfad, `bereich` — gleichen exakt den
@@ -239,6 +243,7 @@ abseits des MainActors und darf keinen veränderlichen Zustand der Klasse lesen 
 | `wendeAn(_:)` | Transaktion (R7). Einlesen in Auftragsreihenfolge (Eltern zuerst), nur Geändertes setzen, für `ohneKennung` eine neue Kennung vergeben und in `vergebeneKennungen` melden; Verweise auf vorläufige Kennungen damit auflösen. Einzelnes Unübernehmbares → `uebersprungen[kennung] = grund`. Löschen über `auftrag.loeschen`, gelöschte Kennungen nach `geloescht`. |
 | `differenz(alt:neu:titel:)` (optional) | Standard ist `OrdnerStandardDifferenz` über den lesbaren Kanon: je Feld der obersten Ebene die kanonische Form, Textfelder mit Zeilenumbruch als Textvergleich. Lesbarer wird es mit `OrdnerStandardDifferenz.differenz(alt:neu:altKanon:neuKanon:titel:anzeige:)`: je Feld `.wert("22:00–06:00")` (Zeitstempel, Dauer, Anzahl …), `.text(langtext)` (zeilenweiser Vergleich) oder `.ausblenden`; `nil` heißt Standard. Wer `OrdnerDifferenz` selbst baut: kurze Werte nach `felder`, Langtexte mit echten Zeilenumbrüchen nach `texte`. |
 | `pruefeVorab(_:)` (optional) | Regeln, die den Bestand brauchen (R13): z. B. „die Art einer Kategorie ändert sich nicht, solange Einträge daran hängen“, „kein Verschieben in eine Kategorie anderer Form“, „keine Kategorie löschen, an der Einträge hängen“. `auftrag.einlesen` (herein, Konflikt, in der App gelöscht; Fassung im Ordner und in der App, Eltern zuerst), `auftrag.loeschen` (außen gelöscht), `auftrag.app`, `auftrag.ordner` zum Nachschlagen. Grund als verständlicher deutscher Satz. Nichts ändern, deterministisch bleiben. Dieselben Regeln in `wendeAn` als Rückfall (→ `uebersprungen`) schaden nicht. |
+| `pruefeVorabMitFolgen(_:)` (optional) | Wie `pruefeVorab`, je Kennung `OrdnerVorabGrund(grund, folgeVon:)`: Ablehnungen, die nur an einer anderen hängen, nennen ihre Ursache (Folge-Ablehnung, R14). Ohne eigene Implementierung: `pruefeVorab` ohne Ursachen. |
 
 ### 3.4 Beispiel (aus der Testdomäne)
 
@@ -505,3 +510,13 @@ return OrdnerAbgleichAnsicht(domaene: domaene)
 | `ordnerAbgleich.vorschau.neuBerechnen` | „Neu berechnen“ nach „Plan veraltet“ |
 | `ordnerAbgleich.vorschau.bestaetigung.anwenden`, `….abbrechen` | Bestätigung vor Unwiderruflichem |
 | `ordnerAbgleich.vorschau.detail.kopf`, `.entscheidung`, `.gesperrt`, `.grund`, `.feld`, `.liste`, `.text`, `.mehr` | Detail einer Zeile (Präfix `ordnerAbgleich.vorschau.detail.`) |
+
+## 5 Laufzeit messen
+
+`OrdnerAbgleichEngine.messung` nimmt einen `OrdnerMessMelder`; `OrdnerMessSammler().melder`
+sammelt die Dauer je Phase (`summeJePhase`, `bericht`). Eigene Schritte der App (Abbild
+sammeln, Einlesen) misst sie mit `OrdnerMessen.miss("app.<schritt>", melder) { … }` in dieselbe
+Sammlung. Jede Phase ist auch ein Signpost-Intervall „Phase“ (Subsystem `OrdnerAbgleichKit`)
+für Instruments. Richtwert der Testdomäne (`OrdnerLaufzeitK12Tests`, Debug, macOS): 5.000
+Notizen planen ≈ 16 s, anwenden ≈ 29 s; ein Abbild (`abbild`) ≈ 2 s. `wendeAn` rechnet bewusst
+dreimal (Vorschau, Plan-veraltet-Prüfung R5, frisches Abbild nach dem Einlesen R16).

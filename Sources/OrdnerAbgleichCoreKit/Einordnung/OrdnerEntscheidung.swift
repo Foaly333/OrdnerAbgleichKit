@@ -173,6 +173,6 @@ public nonisolated enum OrdnerNeubeginn {
     /// Bestätigung angewendet.
     public static func loeschWarnung(aussenGeloescht n: Int, bekannt m: Int, mindestens: Int = 20) -> String? {
         guard n >= mindestens, n * 2 > m else { return nil }
-        return "\(n) von \(m) Objekten \(n == 1 ? "fehlt" : "fehlen") im Ordner – wurde der Ordner geleert oder ersetzt? Sie gelten als außen gelöscht und bleiben ohne Entscheidung in der App und im Ordner unangetastet; „Alle: In der App löschen“ ist gesperrt, jedes einzelne Löschen braucht eine eigene Bestätigung. Soll der Ordner neu beschrieben werden: „Neu beginnen…“ wählen (oder den Ordner ganz leeren)."
+        return "\(n) von \(OrdnerZahlwort.anzahl(m, "Objekt", "Objekten")) \(n == 1 ? "fehlt" : "fehlen") im Ordner – wurde der Ordner geleert oder ersetzt? Sie gelten als außen gelöscht und bleiben ohne Entscheidung in der App und im Ordner unangetastet; „Alle: In der App löschen“ ist gesperrt, jedes einzelne Löschen braucht eine eigene Bestätigung. Soll der Ordner neu beschrieben werden: „Neu beginnen…“ wählen (oder den Ordner ganz leeren)."
     }
 }

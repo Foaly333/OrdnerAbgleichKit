@@ -409,7 +409,7 @@ final class OrdnerAbgleichVorschauViewModel {
                 for verwendung in bleibende { jeArt[verwendung.art, default: 0] += 1 }
                 let teile = jeArt
                     .sorted { plan.darstellung($0.key).rang < plan.darstellung($1.key).rang }
-                    .map { OrdnerVorschauText.anzahl($0.value, plan.darstellung($0.key)) }
+                    .map { OrdnerVorschauText.anzahlDativ($0.value, plan.darstellung($0.key)) }
                 hinweise.append("Verwendet in \(OrdnerVorschauText.aufzaehlung(teile)); beim Löschen fällt der Verweis dort weg.")
             }
             let offen = zeile.inhalte.filter { entscheidungen[$0] != .inAppLoeschen }

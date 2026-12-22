@@ -102,6 +102,11 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   `wendeAn` für alle Objekte das frische Abbild, Belege in der Testdomäne (lesbare Verweisende,
   abgewählte, ausgewählte mit Verweis auf Gelöschtes, Lesehilfen, Cascade ohne Entscheidung);
   Dateien beidseitig gelöschter Objekte außerhalb ihres Ordners in den Papierkorb (R16)
+- [~] K12 · Befunde der zweiten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22, S13):
+  Zeitmessung je Phase (`OrdnerAbgleichEngine.messung`, Signposts), YAML-Quoting ohne
+  Laufzeit-Regex, Folge-Ablehnungen der Vorprüfung (`pruefeVorabMitFolgen`,
+  `OrdnerVorabGrund`), Dativ der Mehrzahl (`mehrzahlDativ`); Laufzeit-Suite mit 2.500/5.000
+  Notizen; 0.3.0
 
 ## 5 Abnahme
 
@@ -324,5 +329,34 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
   `loeschenMitInhalt`, `loeschenEntferntVerweise` auch für mitgelöschte Notizen; Referenz R16;
   CHANGELOG (keine Schnittstellenänderung).
 - **Offen:** Im Daily-Tracker die zugehörigen Tests (S12) laufen lassen und im Simulator prüfen.
+
+### 2026-12-22 · K12 gebaut (zweite Sichtprüfung im Daily-Tracker)
+
+- **Absicht:** Befunde B (Laufzeit), D (Folge-Ablehnungen der Vorprüfung) und E (Dativ) der
+  zweiten Sichtprüfung im Daily-Tracker, soweit sie im Kit liegen.
+- **Messung vorher (neue Suite `OrdnerLaufzeitK12Tests`, Testdomäne, Debug, macOS):** 2.500
+  Notizen: schreiben 16,7 s, planen 19,0 s, anwenden 35,8 s; 5.000: schreiben 35,1 s, planen
+  51,5 s, anwenden 83,4 s (Obergrenze 60 s gerissen). Phasen (5.000): `abbild` 31,5 s, je
+  `lies.*` 6–8 s, `ordnerLesen` 3,6 s, Einordnen < 0,1 s; beim Anwenden `abbild` dreimal.
+- **Ursache:** `OrdnerYAML.brauchtAnfuehrungszeichen` (K10) baute je Skalar sechs `Regex`
+  zur Laufzeit; Mikromessung 10.000 Werte 4,94 s, `serialisiere` für 2.000 Dokumente 12,1 s.
+- **Änderung:** Vorfilter über das erste Zeichen, Wortliste als `Set`, vorab übersetzte
+  Ausdrücke (`MehrdeutigRegex`) — gleiche Ergebnisse (bestehende YAML-Tests grün). Mikromessung
+  danach 0,02 s bzw. 0,1 s. Neu `Engine/OrdnerMessung.swift` (Messwert, Melder, Sammler,
+  `OrdnerMessen.miss` mit Signposts), Phasen in Engine, Leser und Rechner;
+  `pruefeVorabMitFolgen`/`OrdnerVorabGrund` in der Andockstelle, `OrdnerVorpruefung` und
+  `OrdnerVerweisPruefung` tragen `folgeVon`; `OrdnerArtDarstellung.mehrzahlDativ`,
+  ViewKit „Verwendet in …“ im Dativ, „n von m Objekten“. CHANGELOG 0.3.0, Referenz R13 und §5.
+- **Messung nachher:** 2.500 Notizen: schreiben 4,0 s, planen 5,7 s, anwenden 10,0 s; 5.000:
+  schreiben 9,2 s, planen 15,7 s, anwenden 28,7 s; Phasen (5.000): `abbild` 2,2 s,
+  `lies.app` 4,9 s, `lies.ordner` 5,7 s (Leser der Testdomäne), `ordnerLesen` 1,4 s,
+  `hinausPlanen` 2,7 s, `schreiben` 1,0 s. Faktor 2.500 → 5.000 ≈ 2,8 (Leser der Testdomäne);
+  die Suite prüft < 60 s und Faktor < 4,5.
+- **Tests:** `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` →
+  CoreKit 84 Tests in 14 Suiten, ViewKit 27 Tests in 3 Suiten grün (neu: Laufzeit K12,
+  Vorprüfung mit Ursache je Ablage, Dativ). iOS-Build über den Daily-Tracker (lokale
+  Paketreferenz) grün.
+- **Offen:** Sichtprüfung der Untergruppe „Als Folge abgelehnt“ und der Dativ-Texte im
+  Daily-Tracker (dort S13).
 
 ## 7 Abschluss

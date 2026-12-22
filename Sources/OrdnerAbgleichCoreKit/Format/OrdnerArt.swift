@@ -45,6 +45,9 @@ public nonisolated struct OrdnerArtDarstellung: Sendable, Equatable {
     public var bezeichnung: String
     /// Mehrzahl, z. B. „Notizen“.
     public var mehrzahl: String
+    /// Mehrzahl im Dativ für „in 3 …“, z. B. „Tagen“, „Einträgen“ (K12). Ohne Angabe
+    /// abgeleitet: Mehrzahl auf -n oder -s bleibt, sonst wird -n angehängt.
+    public var mehrzahlDativ: String
     /// Name eines SF Symbols, z. B. `note.text`.
     public var symbol: String
     /// Reihenfolge in Plan und Vorschau (kleiner zuerst).
@@ -54,12 +57,21 @@ public nonisolated struct OrdnerArtDarstellung: Sendable, Equatable {
     /// und reine Einstellungen zählen nicht.
     public var istBestandsobjekt: Bool
 
-    public init(bezeichnung: String, mehrzahl: String, symbol: String, rang: Int, istBestandsobjekt: Bool = true) {
+    public init(bezeichnung: String, mehrzahl: String, symbol: String, rang: Int, istBestandsobjekt: Bool = true,
+                mehrzahlDativ: String? = nil) {
         self.bezeichnung = bezeichnung
         self.mehrzahl = mehrzahl
+        self.mehrzahlDativ = mehrzahlDativ ?? Self.dativ(mehrzahl)
         self.symbol = symbol
         self.rang = rang
         self.istBestandsobjekt = istBestandsobjekt
+    }
+
+    /// Dativ Plural nach der Regel des Deutschen: Endet die Mehrzahl auf -n oder -s,
+    /// bleibt sie („Kategorien“, „Labels“), sonst kommt -n dazu („Tage“ → „Tagen“).
+    public static func dativ(_ mehrzahl: String) -> String {
+        guard let letztes = mehrzahl.last, letztes != "n", letztes != "s", letztes.isLetter else { return mehrzahl }
+        return mehrzahl + "n"
     }
 
     /// Darstellung von `OrdnerArt.datei`.
