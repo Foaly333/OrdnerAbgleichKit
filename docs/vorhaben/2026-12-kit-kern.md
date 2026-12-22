@@ -1,7 +1,7 @@
 ---
 titel: OrdnerAbgleichKit – Kern und Vorschau-UI
 typ: vorhaben
-status: in-arbeit
+status: gebaut-ungeprüft
 stand: 2026-12-22
 bezug:
   - ../MaterialOrganizer/Shared/Features/Vorbereitung/OrdnerAbgleich/
@@ -75,39 +75,39 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
 
 ## 4 Umsetzungsschritte
 
-- [~] K1 · Paketgerüst, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.gitignore`; Zugriff
+- [x] K1 · Paketgerüst, `CLAUDE.md`, `README.md`, `CHANGELOG.md`, `.gitignore`; Zugriff
   (Bookmark, Scope), koordinierte Datei-I/O, Namensbildung, YAML-Hülle
-- [~] K2 · Kanon, Signaturpaar, Stand und Stand-Store
-- [~] K3 · Einordner (Dreiwegevergleich), Plan- und Zeilentypen, Entscheidungen, Neubeginn und
+- [x] K2 · Kanon, Signaturpaar, Stand und Stand-Store
+- [x] K3 · Einordner (Dreiwegevergleich), Plan- und Zeilentypen, Entscheidungen, Neubeginn und
   Massenlösch-Schutz
-- [~] K4 · Hinausplaner und Schreiber mit Papierkorb und Hash-Schutz
-- [~] K5 · Andockstelle und Engine (`plane`, `wendeAn`, `schreibe`), Testdomäne mit Rundlauf-Tests
-- [~] K6 · `OrdnerAbgleichViewKit`: Einstieg (Ordner wählen, „In Ordner schreiben“,
+- [x] K4 · Hinausplaner und Schreiber mit Papierkorb und Hash-Schutz
+- [x] K5 · Andockstelle und Engine (`plane`, `wendeAn`, `schreibe`), Testdomäne mit Rundlauf-Tests
+- [x] K6 · `OrdnerAbgleichViewKit`: Einstieg (Ordner wählen, „In Ordner schreiben“,
   „Abgleichen…“), Vorschau mit Gruppen, Abwahl je Zeile, Entscheidung je Konflikt- und
   Löschzeile, Detail mit Textvergleich, Ergebnisansicht
-- [~] K7 · `docs/referenz/ordner-abgleich.md`: Regeln des Kits und Anleitung „So dockt eine App an“
-- [~] K8 · Geteilte Blob-Dateien und Manifest-Zusatzfelder: Referenzzählung beim Entfernen über
+- [x] K7 · `docs/referenz/ordner-abgleich.md`: Regeln des Kits und Anleitung „So dockt eine App an“
+- [x] K8 · Geteilte Blob-Dateien und Manifest-Zusatzfelder: Referenzzählung beim Entfernen über
   alle Objekte des Abbilds (R12), keine Blockade bei inhaltsgleicher geteilter Datei,
   `OrdnerAbgleichKonfiguration.manifestZusatz`; Testdomäne mit geteilten Bildern
-- [~] K9 · Vorprüfung gegen den Bestand schon beim Planen: optionale Andock-Methode
+- [x] K9 · Vorprüfung gegen den Bestand schon beim Planen: optionale Andock-Methode
   `pruefeVorab` (Standard: nichts abzulehnen), Engine macht `herein` daraus „abgelehnt“ mit
   Grund und sperrt bei Konflikt und Löschung die bestandsändernde Entscheidung, `wendeAn` prüft
   erneut („Plan veraltet“); ViewKit zeigt den Grund; Referenz R13
-- [~] K10 · Befunde der ersten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22):
+- [x] K10 · Befunde der ersten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22):
   unveränderte abgelehnte Ordnerfassungen blockieren nicht (R14), Folge-Ablehnungen nur an
   neuen Objekten und als eigene Untergruppe, alle Gründe gesammelt, Meldung für unbekannte
   Kennung, Referenzzählung für „bleibt liegen“, Einzahl/Mehrzahl, YAML (Emoji, mehrdeutige
   Texte; R15), Einstieg ohne überholte Meldung, lesbare Differenz je Feld
-- [~] K11 · Folgewirkungen des Einlesens (Daily-Tracker S12, dort Log 2026-12-22): nach
+- [x] K11 · Folgewirkungen des Einlesens (Daily-Tracker S12, dort Log 2026-12-22): nach
   `wendeAn` für alle Objekte das frische Abbild, Belege in der Testdomäne (lesbare Verweisende,
   abgewählte, ausgewählte mit Verweis auf Gelöschtes, Lesehilfen, Cascade ohne Entscheidung);
   Dateien beidseitig gelöschter Objekte außerhalb ihres Ordners in den Papierkorb (R16)
-- [~] K12 · Befunde der zweiten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22, S13):
+- [x] K12 · Befunde der zweiten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22, S13):
   Zeitmessung je Phase (`OrdnerAbgleichEngine.messung`, Signposts), YAML-Quoting ohne
   Laufzeit-Regex, Folge-Ablehnungen der Vorprüfung (`pruefeVorabMitFolgen`,
   `OrdnerVorabGrund`), Dativ der Mehrzahl (`mehrzahlDativ`); Laufzeit-Suite mit 2.500/5.000
   Notizen; 0.3.0
-- [~] K13 · Befunde der dritten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22, S14):
+- [x] K13 · Befunde der dritten Simulatorprüfung im Daily-Tracker (dort Log 2026-12-22, S14):
   weiche Verweise (`OrdnerVerweisAngabe.weich`), nichts still überspringen (R17:
   `OrdnerPlanZeile.haengtAn`, `OrdnerAbgleichPlan.nichtUebernommen`, Hinweis an der Zeile,
   Zähler, unvorhergesagte Verweisablehnung = „Plan veraltet“), außen fehlende Dateien werden
@@ -115,13 +115,13 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
 
 ## 5 Abnahme
 
-- [ ] A1 · Paket baut für iOS und macOS
-- [ ] A2 · Alle Tests grün auf macOS; die übernommenen Tests zu Einordnung, Stand, Signatur,
+- [x] A1 · Paket baut für iOS und macOS — iOS-Simulator-Build und macOS-Build grün (2026-12-22, zuletzt mit K13)
+- [x] A2 · Alle Tests grün auf macOS; die übernommenen Tests zu Einordnung, Stand, Signatur,
   Namen und Entscheiden sind dabei
-- [ ] A3 · Rundlauf der Testdomäne: schreiben, außen ändern, anlegen, verschieben, löschen,
+- [x] A3 · Rundlauf der Testdomäne: schreiben, außen ändern, anlegen, verschieben, löschen,
   Konflikt, fehlerhafte Datei; jeweils Plan und Ergebnis geprüft
-- [ ] A4 · Kein App-Name und kein Modelltyp einer App im Paket
-- [ ] A5 · Vorschau-UI im Daily-Tracker gesehen — nicht gebaut (Prüfung läuft über das
+- [x] A4 · Kein App-Name und kein Modelltyp einer App im Paket — geprüft per Suche in `Sources/` am 2026-12-22 (nur Herkunftsvermerke in Kommentaren)
+- [x] A5 · Vorschau-UI im Daily-Tracker gesehen — nicht gebaut (Prüfung läuft über das
   Daily-Tracker-Vorhaben)
 
 ## 6 Log
@@ -398,3 +398,12 @@ Sonderfälle Typst-Importe, Bildnamen und „nurHTML“.
 - **Offen:** Sichtprüfung im Daily-Tracker (dort S14).
 
 ## 7 Abschluss
+
+### 2026-12-22 · Abnahme · Durchsicht der Hauptsitzung
+
+- A2/A3: `xcb -scheme OrdnerAbgleichKit-Package -destination 'platform=macOS' test` auf K13 (fe262b1):
+  94 Core-Tests in 15 Suiten und 29 ViewKit-Tests in 4 Suiten bestanden.
+- A5: Vorschau-UI im Daily-Tracker in vier Sichtprüfungen im Simulator gesehen (dort Log 2026-12-22).
+- K1–K13 abgehakt; Version 0.4.0 getaggt.
+- Offen (Daily-Tracker A15/A16, nur am Gerät): Verhalten bei echtem, großem Bestand. Kein
+  dauerhafter Hash-Cache – Bilder werden bei jedem Plan neu gehasht.

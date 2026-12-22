@@ -17,4 +17,4 @@ stand: 2026-12-21
 
 | Vorhaben | Inhalt | Status |
 |---|---|---|
-| [2026-12-kit-kern.md](vorhaben/2026-12-kit-kern.md) | Kern und Vorschau-UI: K1–K7 gebaut, Sichtprüfung (A5) über den Daily-Tracker | in-arbeit |
+| [2026-12-kit-kern.md](vorhaben/2026-12-kit-kern.md) | Kern und Vorschau-UI: K1–K13 gebaut und getestet, Vorschau im Daily-Tracker gesehen; offen: Verhalten am Gerät mit echtem Bestand | gebaut-ungeprüft |
